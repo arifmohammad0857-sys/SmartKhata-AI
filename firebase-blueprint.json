@@ -1,0 +1,291 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated SmartKhata AI user profile and active plan tier.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 25 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "subscriptionTier": { "type": "string", "enum": ["free", "starter", "professional", "business"] },
+        "subscriptionStatus": { "type": "string", "enum": ["active", "simulated"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "subscriptionTier", "subscriptionStatus", "createdAt", "updatedAt"]
+    },
+    "Business": {
+      "title": "Business",
+      "description": "Business workspace owned by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "gstin": { "type": "string", "maxLength": 20 },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "phone": { "type": "string", "maxLength": 25 },
+        "address": { "type": "string", "maxLength": 250 },
+        "isDemo": { "type": "boolean" },
+        "monthlyBudgetLimit": { "type": "number" },
+        "budgetAlertPct": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "category", "currency", "isDemo", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Income or expense ledger entry for a business.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "amount": { "type": "number" },
+        "category": { "type": "string", "enum": ["sales", "rent", "salaries", "inventory", "electricity", "transportation", "other_income", "other_expense"] },
+        "paymentMethod": { "type": "string", "enum": ["cash", "upi", "bank_transfer", "card", "credit"] },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "description": { "type": "string", "maxLength": 240 },
+        "invoiceId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "businessId", "type", "amount", "category", "paymentMethod", "date", "description", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Digital Khata customer account with derived credit and repayment totals.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 25 },
+        "email": { "type": "string", "maxLength": 180 },
+        "address": { "type": "string", "maxLength": 250 },
+        "totalCredit": { "type": "number" },
+        "totalRepaid": { "type": "number" },
+        "outstandingBalance": { "type": "number" },
+        "lastActivityDate": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "businessId", "name", "phone", "totalCredit", "totalRepaid", "outstandingBalance", "createdAt", "updatedAt"]
+    },
+    "KhataEntry": {
+      "title": "KhataEntry",
+      "description": "Individual customer credit or repayment entry.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "type": { "type": "string", "enum": ["credit", "repayment"] },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "paymentMethod": { "type": "string", "enum": ["cash", "upi", "bank_transfer", "card", "credit"] },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "businessId", "customerId", "customerName", "type", "amount", "date", "paymentMethod", "notes", "createdAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "AI-scanned and user-confirmed vendor or sales invoice.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "invoiceNumber": { "type": "string", "maxLength": 80 },
+        "invoiceDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "subtotal": { "type": "number" },
+        "taxAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["confirmed", "draft"] },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "itemCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "businessId", "merchantName", "invoiceNumber", "invoiceDate", "subtotal", "taxAmount", "totalAmount", "status", "itemCount", "createdAt", "updatedAt"]
+    },
+    "InvoiceItem": {
+      "title": "InvoiceItem",
+      "description": "Line item belonging to a confirmed invoice.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "quantity": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "lineTotal": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "businessId", "invoiceId", "description", "quantity", "unitPrice", "lineTotal", "createdAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Inventory SKU item with purchase price, selling price, and stock level.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sku": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "purchasePrice": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "stockQuantity": { "type": "number" },
+        "lowStockThreshold": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "businessId", "name", "sku", "category", "purchasePrice", "sellingPrice", "stockQuantity", "lowStockThreshold", "unit", "createdAt", "updatedAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Audit log of inventory stock additions, deductions, or adjustments.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "type": { "type": "string", "enum": ["in", "out", "adjustment"] },
+        "quantity": { "type": "number" },
+        "previousStock": { "type": "number" },
+        "newStock": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 200 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "businessId", "productId", "productName", "type", "quantity", "previousStock", "newStock", "reason", "date", "createdAt"]
+    },
+    "SalesPrediction": {
+      "title": "SalesPrediction",
+      "description": "ML sales forecasting summary generated from historical transactions.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "horizonDays": { "type": "integer" },
+        "modelName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "r2Score": { "type": "number" },
+        "mae": { "type": "number" },
+        "historicalDays": { "type": "integer" },
+        "predictedTotal": { "type": "number" },
+        "forecastPoints": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "businessId", "horizonDays", "modelName", "r2Score", "mae", "historicalDays", "predictedTotal", "forecastPoints", "createdAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Simulated SaaS subscription activation record for a business.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tier": { "type": "string", "enum": ["free", "starter", "professional", "business"] },
+        "priceInr": { "type": "integer" },
+        "billingCycle": { "type": "string", "enum": ["monthly"] },
+        "status": { "type": "string", "enum": ["active", "simulated"] },
+        "activatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "businessId", "tier", "priceInr", "billingCycle", "status", "activatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Business alert notification for low stock, khata dues, or system events.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["low_stock", "khata_reminder", "forecast", "budget_alert", "system"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "businessId", "type", "title", "message", "read", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable financial and security audit trail entry.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "businessId", "action", "entityType", "entityId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account profile isolated to the owner UID."
+    },
+    "/businesses/{businessId}": {
+      "schema": { "$ref": "#/entities/Business" },
+      "description": "Business workspace records owned by an authenticated user."
+    },
+    "/businesses/{businessId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Financial income and expense transactions for a business."
+    },
+    "/businesses/{businessId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Digital Khata customers for a business."
+    },
+    "/businesses/{businessId}/khataEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/KhataEntry" },
+      "description": "Digital Khata credit and repayment records."
+    },
+    "/businesses/{businessId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "AI-extracted and confirmed invoices."
+    },
+    "/businesses/{businessId}/invoiceItems/{itemId}": {
+      "schema": { "$ref": "#/entities/InvoiceItem" },
+      "description": "Line items belonging to an invoice."
+    },
+    "/businesses/{businessId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Inventory SKUs and stock counts."
+    },
+    "/businesses/{businessId}/stockMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Inventory stock movement log."
+    },
+    "/businesses/{businessId}/salesPredictions/{predictionId}": {
+      "schema": { "$ref": "#/entities/SalesPrediction" },
+      "description": "Saved ML sales forecast runs."
+    },
+    "/businesses/{businessId}/subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "Simulated SaaS subscription activation log."
+    },
+    "/businesses/{businessId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Alerts and notifications for the business."
+    },
+    "/businesses/{businessId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable financial change audit logs."
+    }
+  }
+}

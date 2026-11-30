@@ -1,0 +1,6 @@
+{
+  "name": "SmartKhata AI",
+  "description": "AI-powered business management, digital accounting, Khata ledger, inventory, and sales forecasting platform for Indian small businesses.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
