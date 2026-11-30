@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Shield, Trash2 } from 'lucide-react';
+import { Check, CheckCircle2, Languages, Shield, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useBusinessData } from '../context/BusinessDataContext';
+import { useI18n } from '../context/I18nContext';
+import { SUPPORTED_LANGUAGES } from '../i18n/translations';
 import {
   deleteBusinessWorkspace,
   updateBusinessProfile,
@@ -11,6 +13,7 @@ import {
 export const SettingsView: React.FC = () => {
   const { firebaseUser, userProfile, selectedBusiness, setSelectedBusinessId } = useAuth();
   const { auditLogs } = useBusinessData();
+  const { language, setLanguage, dict } = useI18n();
 
   const [displayName, setDisplayName] = useState(userProfile?.displayName || '');
   const [userPhone, setUserPhone] = useState(userProfile?.phone || '');
@@ -21,6 +24,7 @@ export const SettingsView: React.FC = () => {
   const [bizGstin, setBizGstin] = useState(selectedBusiness?.gstin || '');
   const [bizPhone, setBizPhone] = useState(selectedBusiness?.phone || '');
   const [bizAddress, setBizAddress] = useState(selectedBusiness?.address || '');
+  const [bizUpiId, setBizUpiId] = useState(selectedBusiness?.upiId || '');
   const [savingBiz, setSavingBiz] = useState(false);
   const [confirmDeleteBiz, setConfirmDeleteBiz] = useState(false);
 
@@ -38,6 +42,7 @@ export const SettingsView: React.FC = () => {
     setBizGstin(selectedBusiness?.gstin || '');
     setBizPhone(selectedBusiness?.phone || '');
     setBizAddress(selectedBusiness?.address || '');
+    setBizUpiId(selectedBusiness?.upiId || '');
     setConfirmDeleteBiz(false);
   }, [selectedBusiness]);
 
@@ -78,6 +83,7 @@ export const SettingsView: React.FC = () => {
         gstin: bizGstin,
         phone: bizPhone,
         address: bizAddress,
+        upiId: bizUpiId,
       });
       setNotice('Business workspace profile updated.');
     } catch (err) {
@@ -104,8 +110,46 @@ export const SettingsView: React.FC = () => {
           Settings & Security Audit Log
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          Manage your user account, active business profile, and review financial audit logs
+          Manage your user account, active business profile, display language, and review financial audit logs
         </p>
+      </div>
+
+      {/* Display Language Selection */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="flex items-start justify-between gap-3 mb-4">
+          <div className="flex items-center gap-2.5">
+            <Languages className="w-4 h-4 text-[#10B981] shrink-0" />
+            <div>
+              <h2 className="font-display text-base font-semibold text-[#101B2B]">
+                {dict.settingsLanguage.title}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">{dict.settingsLanguage.subtitle}</p>
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+          {SUPPORTED_LANGUAGES.map((opt) => {
+            const active = opt.code === language;
+            return (
+              <button
+                key={opt.code}
+                type="button"
+                onClick={() => setLanguage(opt.code)}
+                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[#10B981] bg-emerald-50/70 text-[#101B2B]'
+                    : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold truncate">{opt.nativeLabel}</div>
+                  <div className="text-[11px] text-slate-500 truncate">{opt.englishLabel}</div>
+                </div>
+                {active && <Check className="w-4 h-4 text-[#10B981] shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {notice && (
@@ -253,6 +297,19 @@ export const SettingsView: React.FC = () => {
                 value={bizAddress}
                 onChange={(e) => setBizAddress(e.target.value)}
                 className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Merchant UPI ID (VPA) for Khata QR Payments
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={bizUpiId}
+                onChange={(e) => setBizUpiId(e.target.value.trim())}
+                placeholder="e.g., yourstore@okaxis or 9876543210@ybl"
+                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 font-mono-tabular"
               />
             </div>
 

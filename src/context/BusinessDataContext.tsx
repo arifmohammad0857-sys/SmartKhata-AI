@@ -1,6 +1,8 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { todayIso } from '../lib/formatters';
+import { processDueRecurringTransactions } from '../services/firestoreService';
 import { useAuth } from './AuthContext';
 import type {
   AppNotification,
@@ -10,6 +12,7 @@ import type {
   InvoiceItem,
   KhataEntry,
   Product,
+  RecurringTransaction,
   SalesPrediction,
   StockMovement,
   SubscriptionRecord,
@@ -19,6 +22,9 @@ import type {
 interface BusinessDataContextValue {
   loading: boolean;
   transactions: Transaction[];
+  recurringTransactions: RecurringTransaction[];
+  autoLoggedCount: number;
+  dismissAutoLoggedNotice: () => void;
   customers: Customer[];
   khataEntries: KhataEntry[];
   invoices: Invoice[];
@@ -37,6 +43,11 @@ export const BusinessDataProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const { firebaseUser, selectedBusinessId } = useAuth();
   const [loading, setLoading] = useState(true);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [recurringTransactions, setRecurringTransactions] = useState<RecurringTransaction[]>([]);
+  const [autoLoggedCount, setAutoLoggedCount] = useState(0);
+  const [txReady, setTxReady] = useState(false);
+  const [recReady, setRecReady] = useState(false);
+  const processingRecurringRef = useRef(false);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [khataEntries, setKhataEntries] = useState<KhataEntry[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -51,6 +62,10 @@ export const BusinessDataProvider: React.FC<{ children: React.ReactNode }> = ({ 
   useEffect(() => {
     if (!firebaseUser || !firebaseUser.emailVerified || !selectedBusinessId) {
       setTransactions([]);
+      setRecurringTransactions([]);
+      setAutoLoggedCount(0);
+      setTxReady(false);
+      setRecReady(false);
       setCustomers([]);
       setKhataEntries([]);
       setInvoices([]);
@@ -66,6 +81,8 @@ export const BusinessDataProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
 
     setLoading(true);
+    setTxReady(false);
+    setRecReady(false);
     const uid = firebaseUser.uid;
     const bizId = selectedBusinessId;
     let initialLoaded = 0;
@@ -78,10 +95,12 @@ export const BusinessDataProvider: React.FC<{ children: React.ReactNode }> = ({ 
       subcol: string,
       setter: React.Dispatch<React.SetStateAction<T[]>>,
       sortFn?: (a: T, b: T) => number,
-      countTowardsReady = false
+      countTowardsReady = false,
+      onInitial?: () => void
     ) => {
       const path = `businesses/${bizId}/${subcol}`;
       const q = query(collection(db, 'businesses', bizId, subcol), where('ownerUid', '==', uid));
+      let initialized = false;
       return onSnapshot(
         q,
         (snap) => {
@@ -94,6 +113,10 @@ export const BusinessDataProvider: React.FC<{ children: React.ReactNode }> = ({ 
           );
           if (sortFn) items.sort(sortFn);
           setter(items);
+          if (!initialized) {
+            initialized = true;
+            if (onInitial) onInitial();
+          }
           if (countTowardsReady) markLoaded();
         },
         (error) => handleFirestoreError(error, OperationType.LIST, path)
@@ -112,7 +135,17 @@ export const BusinessDataProvider: React.FC<{ children: React.ReactNode }> = ({ 
         'transactions',
         setTransactions,
         (a, b) => b.date.localeCompare(a.date) || tsSeconds(b.createdAt) - tsSeconds(a.createdAt),
-        true
+        true,
+        () => setTxReady(true)
+      ),
+      listen<RecurringTransaction>(
+        'recurringTransactions',
+        setRecurringTransactions,
+        (a, b) =>
+          Number(b.isActive) - Number(a.isActive) ||
+          a.nextRunDate.localeCompare(b.nextRunDate),
+        false,
+        () => setRecReady(true)
       ),
       listen<Customer>(
         'customers',
@@ -170,11 +203,46 @@ export const BusinessDataProvider: React.FC<{ children: React.ReactNode }> = ({ 
     };
   }, [firebaseUser, selectedBusinessId]);
 
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !selectedBusinessId) return;
+    if (!txReady || !recReady || processingRecurringRef.current) return;
+
+    const today = todayIso();
+    const hasDue = recurringTransactions.some(
+      (s) =>
+        s.isActive &&
+        s.nextRunDate <= today &&
+        (!s.endDate || s.nextRunDate <= s.endDate)
+    );
+    if (!hasDue) return;
+
+    processingRecurringRef.current = true;
+    const existingIds = new Set(transactions.map((t) => t.id));
+    void processDueRecurringTransactions({
+      ownerUid: firebaseUser.uid,
+      businessId: selectedBusinessId,
+      schedules: recurringTransactions,
+      existingTransactionIds: existingIds,
+    })
+      .then((count) => {
+        if (count > 0) {
+          setAutoLoggedCount((prev) => prev + count);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        processingRecurringRef.current = false;
+      });
+  }, [firebaseUser, selectedBusinessId, txReady, recReady, recurringTransactions, transactions]);
+
   return (
     <BusinessDataContext.Provider
       value={{
         loading,
         transactions,
+        recurringTransactions,
+        autoLoggedCount,
+        dismissAutoLoggedNotice: () => setAutoLoggedCount(0),
         customers,
         khataEntries,
         invoices,

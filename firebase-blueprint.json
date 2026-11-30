@@ -29,6 +29,7 @@
         "currency": { "type": "string", "enum": ["INR"] },
         "phone": { "type": "string", "maxLength": 25 },
         "address": { "type": "string", "maxLength": 250 },
+        "upiId": { "type": "string", "maxLength": 80 },
         "isDemo": { "type": "boolean" },
         "monthlyBudgetLimit": { "type": "number" },
         "budgetAlertPct": { "type": "number" },
@@ -51,6 +52,7 @@
         "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
         "description": { "type": "string", "maxLength": 240 },
         "invoiceId": { "type": "string", "maxLength": 128 },
+        "recurringId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -110,6 +112,9 @@
         "status": { "type": "string", "enum": ["confirmed", "draft"] },
         "transactionId": { "type": "string", "maxLength": 128 },
         "itemCount": { "type": "integer" },
+        "scanImageDataUrl": { "type": "string", "maxLength": 280000 },
+        "scanFileName": { "type": "string", "maxLength": 160 },
+        "scanMimeType": { "type": "string", "maxLength": 80 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -232,6 +237,31 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerUid", "businessId", "action", "entityType", "entityId", "summary", "createdAt"]
+    },
+    "RecurringTransaction": {
+      "title": "RecurringTransaction",
+      "description": "Scheduled recurring income or expense rule for automatic ledger logging.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "amount": { "type": "number" },
+        "category": { "type": "string", "enum": ["sales", "rent", "salaries", "inventory", "electricity", "transportation", "other_income", "other_expense"] },
+        "paymentMethod": { "type": "string", "enum": ["cash", "upi", "bank_transfer", "card", "credit"] },
+        "frequency": { "type": "string", "enum": ["weekly", "monthly", "quarterly", "yearly"] },
+        "startDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "nextRunDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "endDate": { "type": "string", "maxLength": 10 },
+        "description": { "type": "string", "maxLength": 240 },
+        "isActive": { "type": "boolean" },
+        "lastRunDate": { "type": "string", "maxLength": 10 },
+        "totalLoggedCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "businessId", "title", "type", "amount", "category", "paymentMethod", "frequency", "startDate", "nextRunDate", "description", "isActive", "totalLoggedCount", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -246,6 +276,10 @@
     "/businesses/{businessId}/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/Transaction" },
       "description": "Financial income and expense transactions for a business."
+    },
+    "/businesses/{businessId}/recurringTransactions/{recurringId}": {
+      "schema": { "$ref": "#/entities/RecurringTransaction" },
+      "description": "Scheduled recurring income and expense rules for automatic logging."
     },
     "/businesses/{businessId}/customers/{customerId}": {
       "schema": { "$ref": "#/entities/Customer" },

@@ -11,6 +11,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Logo } from './components/Logo';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { BusinessDataProvider } from './context/BusinessDataContext';
+import { I18nProvider } from './context/I18nContext';
 import type { NavSection } from './types';
 import { AiAssistantView } from './views/AiAssistantView';
 import { DashboardView } from './views/DashboardView';
@@ -92,9 +93,11 @@ const AuthenticatedWorkspace: React.FC = () => {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AuthProvider>
-        <AuthenticatedWorkspace />
-      </AuthProvider>
+      <I18nProvider>
+        <AuthProvider>
+          <AuthenticatedWorkspace />
+        </AuthProvider>
+      </I18nProvider>
     </ErrorBoundary>
   );
 }

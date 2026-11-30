@@ -67,7 +67,7 @@ service cloud.firestore {
 
     function isValidBusiness(data) {
       return data.keys().hasAll(['ownerUid', 'name', 'category', 'currency', 'isDemo', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerUid', 'name', 'category', 'gstin', 'currency', 'phone', 'address', 'isDemo', 'monthlyBudgetLimit', 'budgetAlertPct', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'name', 'category', 'gstin', 'currency', 'phone', 'address', 'upiId', 'isDemo', 'monthlyBudgetLimit', 'budgetAlertPct', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerUid)
         && data.ownerUid == request.auth.uid
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
@@ -76,6 +76,7 @@ service cloud.firestore {
         && data.currency == 'INR'
         && (!('phone' in data) || (data.phone is string && data.phone.size() <= 25))
         && (!('address' in data) || (data.address is string && data.address.size() <= 250))
+        && (!('upiId' in data) || (data.upiId is string && data.upiId.size() <= 80))
         && data.isDemo is bool
         && (!('monthlyBudgetLimit' in data) || (data.monthlyBudgetLimit is number && data.monthlyBudgetLimit >= 0 && data.monthlyBudgetLimit <= 100000000))
         && (!('budgetAlertPct' in data) || (data.budgetAlertPct is number && data.budgetAlertPct >= 1 && data.budgetAlertPct <= 100))
@@ -85,7 +86,7 @@ service cloud.firestore {
 
     function isValidTransaction(data, businessId) {
       return data.keys().hasAll(['ownerUid', 'businessId', 'type', 'amount', 'category', 'paymentMethod', 'date', 'description', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerUid', 'businessId', 'type', 'amount', 'category', 'paymentMethod', 'date', 'description', 'invoiceId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'businessId', 'type', 'amount', 'category', 'paymentMethod', 'date', 'description', 'invoiceId', 'recurringId', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerUid)
         && data.ownerUid == request.auth.uid
         && isValidId(data.businessId)
@@ -97,6 +98,7 @@ service cloud.firestore {
         && isValidDateStr(data.date)
         && data.description is string && data.description.size() <= 240
         && (!('invoiceId' in data) || (data.invoiceId is string && data.invoiceId.size() <= 128))
+        && (!('recurringId' in data) || (data.recurringId is string && data.recurringId.size() <= 128))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -139,7 +141,7 @@ service cloud.firestore {
 
     function isValidInvoice(data, businessId) {
       return data.keys().hasAll(['ownerUid', 'businessId', 'merchantName', 'invoiceNumber', 'invoiceDate', 'subtotal', 'taxAmount', 'totalAmount', 'status', 'itemCount', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerUid', 'businessId', 'merchantName', 'invoiceNumber', 'invoiceDate', 'subtotal', 'taxAmount', 'totalAmount', 'status', 'transactionId', 'itemCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'businessId', 'merchantName', 'invoiceNumber', 'invoiceDate', 'subtotal', 'taxAmount', 'totalAmount', 'status', 'transactionId', 'itemCount', 'scanImageDataUrl', 'scanFileName', 'scanMimeType', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerUid)
         && data.ownerUid == request.auth.uid
         && isValidId(data.businessId)
@@ -153,6 +155,9 @@ service cloud.firestore {
         && data.status in ['confirmed', 'draft']
         && (!('transactionId' in data) || (data.transactionId is string && data.transactionId.size() <= 128))
         && data.itemCount is int && data.itemCount >= 0 && data.itemCount <= 200
+        && (!('scanImageDataUrl' in data) || (data.scanImageDataUrl is string && data.scanImageDataUrl.size() <= 280000))
+        && (!('scanFileName' in data) || (data.scanFileName is string && data.scanFileName.size() <= 160))
+        && (!('scanMimeType' in data) || (data.scanMimeType is string && data.scanMimeType.size() <= 80))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -269,6 +274,30 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidRecurringTransaction(data, businessId) {
+      return data.keys().hasAll(['ownerUid', 'businessId', 'title', 'type', 'amount', 'category', 'paymentMethod', 'frequency', 'startDate', 'nextRunDate', 'description', 'isActive', 'totalLoggedCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'businessId', 'title', 'type', 'amount', 'category', 'paymentMethod', 'frequency', 'startDate', 'nextRunDate', 'endDate', 'description', 'isActive', 'lastRunDate', 'totalLoggedCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.businessId)
+        && data.businessId == businessId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.type in ['income', 'expense']
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && data.category in ['sales', 'rent', 'salaries', 'inventory', 'electricity', 'transportation', 'other_income', 'other_expense']
+        && data.paymentMethod in ['cash', 'upi', 'bank_transfer', 'card', 'credit']
+        && data.frequency in ['weekly', 'monthly', 'quarterly', 'yearly']
+        && isValidDateStr(data.startDate)
+        && isValidDateStr(data.nextRunDate)
+        && (!('endDate' in data) || isValidOptionalDateStr(data.endDate))
+        && data.description is string && data.description.size() <= 240
+        && data.isActive is bool
+        && (!('lastRunDate' in data) || isValidOptionalDateStr(data.lastRunDate))
+        && data.totalLoggedCount is int && data.totalLoggedCount >= 0 && data.totalLoggedCount <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     match /users/{userId} {
@@ -306,8 +335,9 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'gstin', 'currency', 'phone', 'address', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'gstin', 'currency', 'phone', 'address', 'upiId', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['monthlyBudgetLimit', 'budgetAlertPct', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['upiId', 'updatedAt'])
         );
       allow delete: if isValidId(businessId) && isVerified() && existing().ownerUid == request.auth.uid;
 
@@ -326,8 +356,31 @@ service cloud.firestore {
           && incoming().businessId == existing().businessId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'amount', 'category', 'paymentMethod', 'date', 'description', 'invoiceId', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'amount', 'category', 'paymentMethod', 'date', 'description', 'invoiceId', 'recurringId', 'updatedAt']);
         allow delete: if isValidId(businessId) && isValidId(transactionId) && isVerified() && existing().ownerUid == request.auth.uid;
+      }
+
+      match /recurringTransactions/{recurringId} {
+        allow get: if isValidId(businessId) && isValidId(recurringId) && isSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(businessId) && isValidId(recurringId) && isVerified()
+          && isValidRecurringTransaction(incoming(), businessId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId);
+        allow update: if isValidId(businessId) && isValidId(recurringId) && isVerified()
+          && existing().ownerUid == request.auth.uid
+          && isValidRecurringTransaction(incoming(), businessId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().businessId == existing().businessId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'amount', 'category', 'paymentMethod', 'frequency', 'startDate', 'nextRunDate', 'endDate', 'description', 'isActive', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['nextRunDate', 'lastRunDate', 'totalLoggedCount', 'isActive', 'updatedAt'])
+          );
+        allow delete: if isValidId(businessId) && isValidId(recurringId) && isVerified() && existing().ownerUid == request.auth.uid;
       }
 
       match /customers/{customerId} {
@@ -379,7 +432,7 @@ service cloud.firestore {
           && incoming().businessId == existing().businessId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['merchantName', 'invoiceNumber', 'invoiceDate', 'subtotal', 'taxAmount', 'totalAmount', 'status', 'transactionId', 'itemCount', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['merchantName', 'invoiceNumber', 'invoiceDate', 'subtotal', 'taxAmount', 'totalAmount', 'status', 'transactionId', 'itemCount', 'scanImageDataUrl', 'scanFileName', 'scanMimeType', 'updatedAt']);
         allow delete: if isValidId(businessId) && isValidId(invoiceId) && isVerified() && existing().ownerUid == request.auth.uid;
       }
 

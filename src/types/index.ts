@@ -47,6 +47,7 @@ export interface Business {
   currency: 'INR';
   phone?: string;
   address?: string;
+  upiId?: string;
   isDemo: boolean;
   monthlyBudgetLimit?: number;
   budgetAlertPct?: number;
@@ -65,6 +66,37 @@ export interface Transaction {
   date: string; // YYYY-MM-DD
   description: string;
   invoiceId?: string;
+  recurringId?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type RecurringFrequency = 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+
+export const RECURRING_FREQUENCY_LABELS: Record<RecurringFrequency, string> = {
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  quarterly: 'Quarterly',
+  yearly: 'Yearly',
+};
+
+export interface RecurringTransaction {
+  id: string;
+  ownerUid: string;
+  businessId: string;
+  title: string;
+  type: TransactionType;
+  amount: number;
+  category: TransactionCategory;
+  paymentMethod: PaymentMethod;
+  frequency: RecurringFrequency;
+  startDate: string; // YYYY-MM-DD
+  nextRunDate: string; // YYYY-MM-DD
+  endDate?: string; // YYYY-MM-DD
+  description: string;
+  isActive: boolean;
+  lastRunDate?: string; // YYYY-MM-DD
+  totalLoggedCount: number;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -119,6 +151,9 @@ export interface Invoice {
   status: 'confirmed' | 'draft';
   transactionId?: string;
   itemCount: number;
+  scanImageDataUrl?: string;
+  scanFileName?: string;
+  scanMimeType?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

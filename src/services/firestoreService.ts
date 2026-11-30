@@ -19,6 +19,8 @@ import type {
   InvoiceLineItemDraft,
   PaymentMethod,
   Product,
+  RecurringFrequency,
+  RecurringTransaction,
   SalesPrediction,
   SubscriptionTier,
   TransactionCategory,
@@ -187,19 +189,24 @@ export async function updateBusinessProfile(
     gstin?: string;
     phone?: string;
     address?: string;
+    upiId?: string;
   }
 ): Promise<void> {
   const path = `businesses/${businessId}`;
   try {
     const batch = writeBatch(db);
-    batch.update(doc(db, 'businesses', businessId), {
+    const payload: Record<string, unknown> = {
       name: updates.name.trim().slice(0, 120),
       category: updates.category.trim().slice(0, 60),
       gstin: (updates.gstin ?? '').trim().slice(0, 20),
       phone: (updates.phone ?? '').trim().slice(0, 25),
       address: (updates.address ?? '').trim().slice(0, 250),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (updates.upiId !== undefined) {
+      payload.upiId = updates.upiId.trim().slice(0, 80);
+    }
+    batch.update(doc(db, 'businesses', businessId), payload);
     const auditRef = doc(collection(db, 'businesses', businessId, 'auditLogs'));
     batch.set(auditRef, {
       ownerUid,
@@ -208,6 +215,37 @@ export async function updateBusinessProfile(
       entityType: 'business',
       entityId: businessId,
       summary: `Updated business profile details for "${updates.name.trim()}".`,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateBusinessUpiId(
+  businessId: string,
+  ownerUid: string,
+  upiId: string
+): Promise<void> {
+  const path = `businesses/${businessId}`;
+  try {
+    const cleanUpi = upiId.trim().slice(0, 80);
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'businesses', businessId), {
+      upiId: cleanUpi,
+      updatedAt: serverTimestamp(),
+    });
+    const auditRef = doc(collection(db, 'businesses', businessId, 'auditLogs'));
+    batch.set(auditRef, {
+      ownerUid,
+      businessId,
+      action: 'UPI_UPDATED',
+      entityType: 'business',
+      entityId: businessId,
+      summary: cleanUpi
+        ? `Updated merchant UPI ID to "${cleanUpi}".`
+        : 'Cleared merchant UPI ID.',
       createdAt: serverTimestamp(),
     });
     await batch.commit();
@@ -398,6 +436,343 @@ export async function deleteTransaction(params: {
   }
 }
 
+export function computeNextRunDate(
+  currentIso: string,
+  frequency: RecurringFrequency
+): string {
+  const [yStr, mStr, dStr] = currentIso.split('-');
+  const year = Number(yStr) || new Date().getFullYear();
+  const month = Number(mStr) || 1;
+  const day = Number(dStr) || 1;
+
+  if (frequency === 'weekly') {
+    const dt = new Date(Date.UTC(year, month - 1, day + 7));
+    return dt.toISOString().slice(0, 10);
+  }
+
+  const monthsToAdd =
+    frequency === 'monthly' ? 1 : frequency === 'quarterly' ? 3 : 12;
+  const targetZeroMonth = month - 1 + monthsToAdd;
+  const targetYear = year + Math.floor(targetZeroMonth / 12);
+  const targetMonth = ((targetZeroMonth % 12) + 12) % 12;
+  const lastDayOfTargetMonth = new Date(
+    Date.UTC(targetYear, targetMonth + 1, 0)
+  ).getUTCDate();
+  const clampedDay = Math.min(day, lastDayOfTargetMonth);
+  const dt = new Date(Date.UTC(targetYear, targetMonth, clampedDay));
+  return dt.toISOString().slice(0, 10);
+}
+
+export async function createRecurringTransaction(params: {
+  ownerUid: string;
+  businessId: string;
+  title: string;
+  type: TransactionType;
+  amount: number;
+  category: TransactionCategory;
+  paymentMethod: PaymentMethod;
+  frequency: RecurringFrequency;
+  startDate: string;
+  endDate?: string;
+  description: string;
+}): Promise<string> {
+  const path = `businesses/${params.businessId}/recurringTransactions`;
+  try {
+    const recRef = doc(
+      collection(db, 'businesses', params.businessId, 'recurringTransactions')
+    );
+    const batch = writeBatch(db);
+    const payload: Record<string, unknown> = {
+      ownerUid: params.ownerUid,
+      businessId: params.businessId,
+      title: params.title.trim().slice(0, 120),
+      type: params.type,
+      amount: Number(params.amount),
+      category: params.category,
+      paymentMethod: params.paymentMethod,
+      frequency: params.frequency,
+      startDate: params.startDate,
+      nextRunDate: params.startDate,
+      description: params.description.trim().slice(0, 240),
+      isActive: true,
+      totalLoggedCount: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    const cleanEnd = cleanOptional(params.endDate);
+    if (cleanEnd) {
+      payload.endDate = cleanEnd.slice(0, 10);
+    }
+
+    batch.set(recRef, payload);
+
+    const auditRef = doc(collection(db, 'businesses', params.businessId, 'auditLogs'));
+    batch.set(auditRef, {
+      ownerUid: params.ownerUid,
+      businessId: params.businessId,
+      action: 'RECURRING_CREATED',
+      entityType: 'recurringTransaction',
+      entityId: recRef.id,
+      summary: `Scheduled ${params.frequency} ${params.type} "${params.title.trim()}" for ₹${Number(params.amount).toFixed(2)}.`,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return recRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateRecurringTransaction(params: {
+  ownerUid: string;
+  businessId: string;
+  recurringId: string;
+  title: string;
+  type: TransactionType;
+  amount: number;
+  category: TransactionCategory;
+  paymentMethod: PaymentMethod;
+  frequency: RecurringFrequency;
+  startDate: string;
+  nextRunDate: string;
+  endDate?: string;
+  description: string;
+  isActive: boolean;
+}): Promise<void> {
+  const path = `businesses/${params.businessId}/recurringTransactions/${params.recurringId}`;
+  try {
+    const cleanEnd = (params.endDate ?? '').trim().slice(0, 10);
+    await updateDoc(
+      doc(db, 'businesses', params.businessId, 'recurringTransactions', params.recurringId),
+      {
+        title: params.title.trim().slice(0, 120),
+        type: params.type,
+        amount: Number(params.amount),
+        category: params.category,
+        paymentMethod: params.paymentMethod,
+        frequency: params.frequency,
+        startDate: params.startDate,
+        nextRunDate: params.nextRunDate,
+        endDate: cleanEnd,
+        description: params.description.trim().slice(0, 240),
+        isActive: params.isActive,
+        updatedAt: serverTimestamp(),
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function toggleRecurringTransactionActive(params: {
+  businessId: string;
+  recurringId: string;
+  isActive: boolean;
+}): Promise<void> {
+  const path = `businesses/${params.businessId}/recurringTransactions/${params.recurringId}`;
+  try {
+    await updateDoc(
+      doc(db, 'businesses', params.businessId, 'recurringTransactions', params.recurringId),
+      {
+        isActive: params.isActive,
+        updatedAt: serverTimestamp(),
+      }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteRecurringTransaction(params: {
+  ownerUid: string;
+  businessId: string;
+  recurringId: string;
+  title: string;
+}): Promise<void> {
+  const path = `businesses/${params.businessId}/recurringTransactions/${params.recurringId}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(
+      doc(db, 'businesses', params.businessId, 'recurringTransactions', params.recurringId)
+    );
+    const auditRef = doc(collection(db, 'businesses', params.businessId, 'auditLogs'));
+    batch.set(auditRef, {
+      ownerUid: params.ownerUid,
+      businessId: params.businessId,
+      action: 'RECURRING_DELETED',
+      entityType: 'recurringTransaction',
+      entityId: params.recurringId,
+      summary: `Removed recurring schedule "${params.title}".`,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function triggerRecurringOccurrenceNow(
+  rule: RecurringTransaction
+): Promise<boolean> {
+  const path = `businesses/${rule.businessId}/recurringTransactions/${rule.id}`;
+  try {
+    const occurrenceDate = rule.nextRunDate;
+    const txId = `rec-${rule.id}-${occurrenceDate}`;
+    const txRef = doc(db, 'businesses', rule.businessId, 'transactions', txId);
+    const existingSnap = await getDoc(txRef);
+
+    const nextDate = computeNextRunDate(occurrenceDate, rule.frequency);
+    const stillActive = !rule.endDate || nextDate <= rule.endDate;
+    const batch = writeBatch(db);
+    let posted = false;
+
+    if (!existingSnap.exists()) {
+      const descBase = rule.description.trim()
+        ? `${rule.title} — ${rule.description.trim()}`
+        : rule.title;
+      batch.set(txRef, {
+        ownerUid: rule.ownerUid,
+        businessId: rule.businessId,
+        type: rule.type,
+        amount: Number(rule.amount),
+        category: rule.category,
+        paymentMethod: rule.paymentMethod,
+        date: occurrenceDate,
+        description: `[Auto] ${descBase}`.slice(0, 240),
+        recurringId: rule.id,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      posted = true;
+    }
+
+    batch.update(
+      doc(db, 'businesses', rule.businessId, 'recurringTransactions', rule.id),
+      {
+        nextRunDate: nextDate,
+        lastRunDate: occurrenceDate,
+        totalLoggedCount: Math.min(10000, rule.totalLoggedCount + (posted ? 1 : 0)),
+        isActive: stillActive,
+        updatedAt: serverTimestamp(),
+      }
+    );
+
+    if (posted) {
+      const auditRef = doc(collection(db, 'businesses', rule.businessId, 'auditLogs'));
+      batch.set(auditRef, {
+        ownerUid: rule.ownerUid,
+        businessId: rule.businessId,
+        action: 'RECURRING_POSTED',
+        entityType: 'transaction',
+        entityId: txId,
+        summary: `Logged scheduled ${rule.type} "${rule.title}" (₹${rule.amount.toFixed(2)}) for ${occurrenceDate}.`,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+    return posted;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function processDueRecurringTransactions(params: {
+  ownerUid: string;
+  businessId: string;
+  schedules: RecurringTransaction[];
+  existingTransactionIds: Set<string>;
+}): Promise<number> {
+  const today = todayIso();
+  const dueSchedules = params.schedules.filter(
+    (s) =>
+      s.isActive &&
+      s.nextRunDate <= today &&
+      (!s.endDate || s.nextRunDate <= s.endDate)
+  );
+  if (dueSchedules.length === 0) return 0;
+
+  const path = `businesses/${params.businessId}/recurringTransactions`;
+  try {
+    const batch = writeBatch(db);
+    let loggedCount = 0;
+
+    for (const rule of dueSchedules) {
+      let cursor = rule.nextRunDate;
+      let ruleRuns = 0;
+      let lastPostedDate = rule.lastRunDate || '';
+
+      while (
+        cursor <= today &&
+        (!rule.endDate || cursor <= rule.endDate) &&
+        ruleRuns < 12
+      ) {
+        const txId = `rec-${rule.id}-${cursor}`;
+        if (!params.existingTransactionIds.has(txId)) {
+          const txRef = doc(db, 'businesses', params.businessId, 'transactions', txId);
+          const existingSnap = await getDoc(txRef);
+          if (!existingSnap.exists()) {
+            const descBase = rule.description.trim()
+              ? `${rule.title} — ${rule.description.trim()}`
+              : rule.title;
+            batch.set(txRef, {
+              ownerUid: params.ownerUid,
+              businessId: params.businessId,
+              type: rule.type,
+              amount: Number(rule.amount),
+              category: rule.category,
+              paymentMethod: rule.paymentMethod,
+              date: cursor,
+              description: `[Auto] ${descBase}`.slice(0, 240),
+              recurringId: rule.id,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            params.existingTransactionIds.add(txId);
+            loggedCount += 1;
+            ruleRuns += 1;
+            lastPostedDate = cursor;
+          }
+        }
+        cursor = computeNextRunDate(cursor, rule.frequency);
+      }
+
+      const stillActive = !rule.endDate || cursor <= rule.endDate;
+      const updatePayload: Record<string, unknown> = {
+        nextRunDate: cursor,
+        totalLoggedCount: Math.min(10000, rule.totalLoggedCount + ruleRuns),
+        isActive: stillActive,
+        updatedAt: serverTimestamp(),
+      };
+      if (lastPostedDate) {
+        updatePayload.lastRunDate = lastPostedDate;
+      }
+      batch.update(
+        doc(db, 'businesses', params.businessId, 'recurringTransactions', rule.id),
+        updatePayload
+      );
+    }
+
+    if (loggedCount > 0) {
+      const auditRef = doc(collection(db, 'businesses', params.businessId, 'auditLogs'));
+      batch.set(auditRef, {
+        ownerUid: params.ownerUid,
+        businessId: params.businessId,
+        action: 'RECURRING_AUTO_LOGGED',
+        entityType: 'recurringTransaction',
+        entityId: params.businessId,
+        summary: `Automatically logged ${loggedCount} scheduled recurring ${loggedCount === 1 ? 'entry' : 'entries'} due up to ${today}.`,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+    return loggedCount;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export async function createCustomer(params: {
   ownerUid: string;
   businessId: string;
@@ -576,6 +951,9 @@ export async function saveConfirmedInvoice(params: {
   transactionType: TransactionType;
   transactionCategory: TransactionCategory;
   paymentMethod: PaymentMethod;
+  scanImageDataUrl?: string;
+  scanFileName?: string;
+  scanMimeType?: string;
 }): Promise<string> {
   const path = `businesses/${params.businessId}/invoices`;
   try {
@@ -617,6 +995,15 @@ export async function saveConfirmedInvoice(params: {
     };
     if (txId) {
       invData.transactionId = txId;
+    }
+    if (params.scanImageDataUrl && params.scanImageDataUrl.length <= 280000) {
+      invData.scanImageDataUrl = params.scanImageDataUrl;
+    }
+    if (params.scanFileName) {
+      invData.scanFileName = params.scanFileName.trim().slice(0, 160);
+    }
+    if (params.scanMimeType) {
+      invData.scanMimeType = params.scanMimeType.trim().slice(0, 80);
     }
     batch.set(invRef, invData);
 

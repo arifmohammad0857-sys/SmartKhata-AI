@@ -61,6 +61,21 @@ export function endOfPrevMonthIso(): string {
   return `${y}-${m}-${d}`;
 }
 
+function sanitizePdfText(value: string | number): string {
+  return String(value ?? '')
+    .replace(/₹/g, 'Rs. ')
+    .replace(/²/g, '2')
+    .replace(/–|—/g, '-');
+}
+
+function formatPdfINR(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return `Rs. ${new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(safe)}`;
+}
+
 export function exportToCSV(
   filename: string,
   headers: string[],
@@ -68,7 +83,7 @@ export function exportToCSV(
 ): void {
   const escape = (val: string | number) => {
     const str = String(val ?? '');
-    if (/[",\n]/.test(str)) {
+    if (/[",\n\r]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }
     return str;
@@ -78,7 +93,9 @@ export function exportToCSV(
     ...rows.map((r) => r.map(escape).join(',')),
   ].join('\n');
 
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const blob = new Blob(['\uFEFF' + csvContent], {
+    type: 'text/csv;charset=utf-8;',
+  });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -86,7 +103,7 @@ export function exportToCSV(
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function exportToExcel(
@@ -111,46 +128,81 @@ export function exportReportPDF(
   subtitle: string,
   headers: string[],
   rows: (string | number)[][],
-  summaryPairs?: Array<{ label: string; value: string }>
+  summaryPairs?: Array<{ label: string; value: string }>,
+  totalsRow?: (string | number)[]
 ): void {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const orientation = headers.length >= 6 ? 'landscape' : 'portrait';
+  const doc = new jsPDF({ orientation, unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+
   doc.setFillColor(16, 27, 43);
-  doc.rect(0, 0, 595, 76, 'F');
+  doc.rect(0, 0, pageWidth, 78, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(16);
-  doc.text('SMARTKHATA AI', 40, 32);
+  doc.text('SMARTKHATA AI', 40, 31);
 
   doc.setFontSize(11);
   doc.setTextColor(16, 185, 129);
-  doc.text(title, 40, 52);
+  doc.text(sanitizePdfText(title), 40, 50);
 
   doc.setFontSize(9);
   doc.setTextColor(203, 213, 225);
-  doc.text(`${businessName}  |  Generated ${todayIso()}`, 40, 66);
+  doc.text(
+    sanitizePdfText(`${businessName}  |  Generated ${todayIso()}`),
+    40,
+    65
+  );
 
-  let yPos = 102;
+  let yPos = 104;
   doc.setTextColor(30, 41, 59);
   doc.setFontSize(10);
-  doc.text(subtitle, 40, yPos);
-  yPos += 18;
+  const subtitleLines = doc.splitTextToSize(
+    sanitizePdfText(subtitle),
+    pageWidth - 80
+  );
+  doc.text(subtitleLines, 40, yPos);
+  yPos += subtitleLines.length * 14 + 6;
 
   if (summaryPairs && summaryPairs.length > 0) {
     summaryPairs.forEach((pair) => {
       doc.setFontSize(9.5);
       doc.setTextColor(71, 85, 105);
-      doc.text(`${pair.label}:`, 40, yPos);
+      doc.text(`${sanitizePdfText(pair.label)}:`, 40, yPos);
       doc.setTextColor(16, 27, 43);
-      doc.text(pair.value, 220, yPos);
+      doc.text(sanitizePdfText(pair.value), 220, yPos);
       yPos += 16;
     });
     yPos += 8;
   }
 
+  const formatCell = (cell: string | number, colIdx: number): string => {
+    if (typeof cell === 'number') {
+      if (headers[colIdx]?.includes('(INR)')) {
+        return formatPdfINR(cell);
+      }
+      return String(cell);
+    }
+    return sanitizePdfText(cell);
+  };
+
+  const columnStyles: Record<number, { halign?: 'left' | 'right' | 'center' }> = {};
+  headers.forEach((h, idx) => {
+    const sampleNumeric = rows.some((r) => typeof r[idx] === 'number');
+    if (sampleNumeric || h.includes('(INR)')) {
+      columnStyles[idx] = { halign: 'right' };
+    }
+  });
+
   autoTable(doc, {
     startY: yPos,
-    head: [headers],
-    body: rows.map((r) => r.map((c) => String(c ?? ''))),
+    head: [headers.map((h) => sanitizePdfText(h))],
+    body: rows.map((r) => r.map((c, idx) => formatCell(c, idx))),
+    foot: totalsRow
+      ? [totalsRow.map((c, idx) => formatCell(c, idx))]
+      : undefined,
+    showFoot: totalsRow ? 'lastPage' : undefined,
     styles: {
       fontSize: 8.5,
       cellPadding: 6,
@@ -161,11 +213,32 @@ export function exportReportPDF(
       textColor: [255, 255, 255],
       fontStyle: 'bold',
     },
+    footStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [16, 27, 43],
+      fontStyle: 'bold',
+    },
     alternateRowStyles: {
       fillColor: [248, 250, 252],
     },
-    margin: { left: 40, right: 40 },
+    columnStyles,
+    margin: { left: 40, right: 40, bottom: 42 },
   });
+
+  const totalPages = doc.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i += 1) {
+    doc.setPage(i);
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+    doc.text(
+      sanitizePdfText(`${businessName} - SmartKhata AI Financial Statement`),
+      40,
+      pageHeight - 20
+    );
+    doc.text(`Page ${i} of ${totalPages}`, pageWidth - 40, pageHeight - 20, {
+      align: 'right',
+    });
+  }
 
   doc.save(filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
 }

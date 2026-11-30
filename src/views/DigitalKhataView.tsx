@@ -1,11 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   Check,
+  CheckCircle2,
   Copy,
+  Download,
   Edit2,
   MessageSquare,
   Plus,
+  QrCode,
   Search,
+  Smartphone,
   Trash2,
   UserPlus,
   X,
@@ -17,9 +22,30 @@ import {
   addKhataEntry,
   createCustomer,
   deleteCustomer,
+  updateBusinessUpiId,
   updateCustomer,
 } from '../services/firestoreService';
 import { Customer, PAYMENT_METHOD_LABELS, PaymentMethod } from '../types';
+
+const UPI_VPA_REGEX = /^[a-zA-Z0-9.\-_]{2,}@[a-zA-Z0-9.\-]{2,}$/;
+
+function buildUpiPaymentUri(params: {
+  upiId: string;
+  payeeName: string;
+  amount: number;
+  note: string;
+  txnRef: string;
+}): string {
+  const query = new URLSearchParams({
+    pa: params.upiId.trim(),
+    pn: params.payeeName.trim().slice(0, 50) || 'SmartKhata Merchant',
+    am: params.amount.toFixed(2),
+    cu: 'INR',
+    tn: params.note.trim().slice(0, 60) || 'Khata Payment',
+    tr: params.txnRef.slice(0, 35),
+  });
+  return `upi://pay?${query.toString()}`;
+}
 
 export const DigitalKhataView: React.FC = () => {
   const { firebaseUser, selectedBusiness } = useAuth();
@@ -49,6 +75,17 @@ export const DigitalKhataView: React.FC = () => {
   const [entryError, setEntryError] = useState<string | null>(null);
   const [savingEntry, setSavingEntry] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // UPI QR Generator Modal
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [qrUpiId, setQrUpiId] = useState(selectedBusiness?.upiId || '');
+  const [qrAmount, setQrAmount] = useState('');
+  const [qrNote, setQrNote] = useState('');
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [savingUpi, setSavingUpi] = useState(false);
+  const [upiSavedMsg, setUpiSavedMsg] = useState<string | null>(null);
+  const [qrError, setQrError] = useState<string | null>(null);
+  const [copiedUpiAction, setCopiedUpiAction] = useState<'link' | 'reminder' | null>(null);
 
   const filteredCustomers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -185,7 +222,10 @@ export const DigitalKhataView: React.FC = () => {
 
   const handleCopyReminder = async (c: Customer) => {
     const bizName = selectedBusiness?.name || 'SmartKhata AI Merchant';
-    const message = `Namaste ${c.name}, a gentle payment reminder from ${bizName}. Your current Khata balance due is ${formatINR(c.outstandingBalance)}. Please settle via UPI or cash at your convenience. Thank you!`;
+    const upiLine = selectedBusiness?.upiId
+      ? ` Pay instantly via UPI ID: ${selectedBusiness.upiId}.`
+      : ' Please settle via UPI or cash at your convenience.';
+    const message = `Namaste ${c.name}, a gentle payment reminder from ${bizName}. Your current Khata balance due is ${formatINR(c.outstandingBalance)}.${upiLine} Thank you!`;
     try {
       await navigator.clipboard.writeText(message);
       setCopiedId(c.id);
@@ -193,6 +233,207 @@ export const DigitalKhataView: React.FC = () => {
     } catch {
       // Fallback ignored
     }
+  };
+
+  const openQrModal = (c: Customer) => {
+    setQrUpiId(selectedBusiness?.upiId || '');
+    const defaultAmt = c.outstandingBalance > 0 ? c.outstandingBalance.toFixed(2) : '';
+    setQrAmount(defaultAmt);
+    setQrNote(`Khata settlement - ${c.name}`.slice(0, 60));
+    setQrError(null);
+    setUpiSavedMsg(null);
+    setCopiedUpiAction(null);
+    setQrModalOpen(true);
+  };
+
+  const parsedQrAmount = Number(qrAmount);
+  const isValidUpiVpa = UPI_VPA_REGEX.test(qrUpiId.trim());
+  const isValidQrAmount =
+    Number.isFinite(parsedQrAmount) && parsedQrAmount > 0 && parsedQrAmount <= 10000000;
+
+  const upiUri = useMemo(() => {
+    if (!qrModalOpen || !activeCustomer || !isValidUpiVpa || !isValidQrAmount) {
+      return '';
+    }
+    const dateStamp = todayIso().replace(/-/g, '');
+    return buildUpiPaymentUri({
+      upiId: qrUpiId.trim(),
+      payeeName: selectedBusiness?.name || 'SmartKhata Merchant',
+      amount: parsedQrAmount,
+      note: qrNote || `Khata payment - ${activeCustomer.name}`,
+      txnRef: `KHATA-${activeCustomer.id.slice(0, 8)}-${dateStamp}`,
+    });
+  }, [
+    qrModalOpen,
+    activeCustomer,
+    isValidUpiVpa,
+    isValidQrAmount,
+    qrUpiId,
+    selectedBusiness?.name,
+    parsedQrAmount,
+    qrNote,
+  ]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!upiUri) {
+      setQrDataUrl(null);
+      return;
+    }
+    QRCode.toDataURL(upiUri, {
+      width: 320,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+      color: {
+        dark: '#101B2B',
+        light: '#FFFFFF',
+      },
+    })
+      .then((url) => {
+        if (!cancelled) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setQrDataUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [upiUri]);
+
+  const handleSaveBusinessUpi = async () => {
+    if (!firebaseUser || !selectedBusiness) return;
+    if (!isValidUpiVpa) {
+      setQrError('Enter a valid UPI ID (e.g., store@okaxis or 9876543210@ybl).');
+      return;
+    }
+    setSavingUpi(true);
+    setQrError(null);
+    try {
+      await updateBusinessUpiId(selectedBusiness.id, firebaseUser.uid, qrUpiId.trim());
+      setUpiSavedMsg('Merchant UPI ID saved to your business workspace.');
+      setTimeout(() => setUpiSavedMsg(null), 3500);
+    } catch (err) {
+      setQrError(err instanceof Error ? err.message : 'Unable to save UPI ID.');
+    } finally {
+      setSavingUpi(false);
+    }
+  };
+
+  const handleDownloadQrCard = () => {
+    if (!qrDataUrl || !activeCustomer || !isValidQrAmount) return;
+    const qrImg = new Image();
+    qrImg.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 560;
+      canvas.height = 730;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // White card background
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Navy Header
+      ctx.fillStyle = '#101B2B';
+      ctx.fillRect(0, 0, canvas.width, 124);
+
+      ctx.fillStyle = '#10B981';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText('SMARTKHATA AI · INSTANT UPI COLLECT', 36, 42);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText((selectedBusiness?.name || 'Merchant Store').slice(0, 32), 36, 80);
+
+      ctx.fillStyle = '#CBD5E1';
+      ctx.font = '14px sans-serif';
+      ctx.fillText(`Payee UPI ID: ${qrUpiId.trim()}`, 36, 105);
+
+      // Customer & Amount
+      ctx.fillStyle = '#64748B';
+      ctx.font = '14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Payment request for ${activeCustomer.name}`, canvas.width / 2, 168);
+
+      ctx.fillStyle = '#101B2B';
+      ctx.font = 'bold 34px monospace';
+      ctx.fillText(
+        `INR ${parsedQrAmount.toLocaleString('en-IN', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`,
+        canvas.width / 2,
+        212
+      );
+
+      // QR Code Frame
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(116, 240, 328, 328);
+      ctx.drawImage(qrImg, 124, 248, 312, 312);
+
+      // Note & Footer
+      ctx.fillStyle = '#334155';
+      ctx.font = '14px sans-serif';
+      ctx.fillText(
+        (qrNote || `Khata balance settlement`).slice(0, 48),
+        canvas.width / 2,
+        608
+      );
+
+      ctx.fillStyle = '#10B981';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText(
+        'Scan with GPay, PhonePe, Paytm, or any BHIM UPI app',
+        canvas.width / 2,
+        652
+      );
+
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '12px sans-serif';
+      ctx.fillText(`Generated ${todayIso()}`, canvas.width / 2, 690);
+
+      const safeCust =
+        activeCustomer.name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 32) || 'customer';
+
+      const link = document.createElement('a');
+      link.href = canvas.toDataURL('image/png');
+      link.download = `${safeCust}-upi-qr.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    };
+    qrImg.src = qrDataUrl;
+  };
+
+  const handleCopyUpiText = async (mode: 'link' | 'reminder') => {
+    if (!upiUri || !activeCustomer) return;
+    const text =
+      mode === 'link'
+        ? upiUri
+        : `Namaste ${activeCustomer.name}, please pay ${formatINR(parsedQrAmount)} towards your Khata balance at ${selectedBusiness?.name || 'our store'} using UPI ID ${qrUpiId.trim()} or this direct UPI link: ${upiUri}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedUpiAction(mode);
+      setTimeout(() => setCopiedUpiAction(null), 2500);
+    } catch {
+      // Fallback ignored
+    }
+  };
+
+  const handleMarkPaidFromQr = () => {
+    if (!activeCustomer || !isValidQrAmount) return;
+    setQrModalOpen(false);
+    setEntryModalType('repayment');
+    setEntryAmount(parsedQrAmount.toFixed(2));
+    setEntryDate(todayIso());
+    setEntryMethod('upi');
+    setEntryNotes(`Paid via UPI QR (${qrUpiId.trim()})`);
+    setEntryError(null);
   };
 
   return (
@@ -413,6 +654,14 @@ export const DigitalKhataView: React.FC = () => {
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Record Repayment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openQrModal(activeCustomer)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-[#101B2B] text-xs font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                    >
+                      <QrCode className="w-3.5 h-3.5 text-[#10B981]" />
+                      UPI QR Collect
                     </button>
                     {activeCustomer.outstandingBalance > 0 && (
                       <button
@@ -707,6 +956,227 @@ export const DigitalKhataView: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Instant UPI QR Payment Generator Modal */}
+      {qrModalOpen && activeCustomer && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+          onClick={() => setQrModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl bg-white border border-slate-200 rounded-xl overflow-hidden max-h-[92vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-bold text-[#101B2B]">
+                  Instant UPI Payment QR — {activeCustomer.name}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Customer scans with GPay, PhonePe, Paytm, or BHIM to pay directly to your UPI ID
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrModalOpen(false)}
+                aria-label="Close UPI QR modal"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-[#101B2B] hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-12 gap-5">
+              {/* Configuration Column */}
+              <div className="md:col-span-6 space-y-4">
+                {qrError && (
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                    {qrError}
+                  </div>
+                )}
+                {upiSavedMsg && (
+                  <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
+                    <span>{upiSavedMsg}</span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Your Business UPI ID (VPA) *
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={qrUpiId}
+                      onChange={(e) => {
+                        setQrUpiId(e.target.value.trim());
+                        setQrError(null);
+                      }}
+                      placeholder="yourstore@okaxis"
+                      className="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-200 font-mono-tabular focus:outline-none focus:border-[#10B981]"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingUpi || !isValidUpiVpa || qrUpiId.trim() === (selectedBusiness?.upiId || '')}
+                      onClick={handleSaveBusinessUpi}
+                      className="px-3 py-2 rounded-lg bg-[#101B2B] text-white text-xs font-medium hover:bg-slate-800 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                    >
+                      {savingUpi ? 'Saving...' : 'Save VPA'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Saved once per business workspace for instant reuse across all customers.
+                  </p>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Amount to Collect (₹) *
+                    </label>
+                    {activeCustomer.outstandingBalance > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setQrAmount(activeCustomer.outstandingBalance.toFixed(2))}
+                        className="text-[11px] font-medium text-[#10B981] hover:underline cursor-pointer"
+                      >
+                        Use Full Due ({formatINR(activeCustomer.outstandingBalance)})
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="1"
+                    max="10000000"
+                    value={qrAmount}
+                    onChange={(e) => setQrAmount(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 font-mono-tabular focus:outline-none focus:border-[#10B981]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Payment Note
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={qrNote}
+                    onChange={(e) => setQrNote(e.target.value)}
+                    placeholder="Khata balance settlement"
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-[#10B981]"
+                  />
+                </div>
+
+                <div className="pt-2 space-y-2">
+                  <button
+                    type="button"
+                    disabled={!qrDataUrl}
+                    onClick={handleMarkPaidFromQr}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#10B981] text-white text-xs font-semibold hover:bg-emerald-600 cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    Customer Paid — Record Repayment
+                  </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={!qrDataUrl}
+                      onClick={() => handleCopyUpiText('reminder')}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-medium text-[#101B2B] hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                    >
+                      {copiedUpiAction === 'reminder' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[#10B981]" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <MessageSquare className="w-3.5 h-3.5 text-[#10B981]" />
+                          Copy Reminder
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!qrDataUrl}
+                      onClick={() => handleCopyUpiText('link')}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-medium text-[#101B2B] hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                    >
+                      {copiedUpiAction === 'link' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[#10B981]" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5 text-slate-500" />
+                          Copy UPI Link
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Scannable QR Preview Column */}
+              <div className="md:col-span-6 flex flex-col items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-5 text-center">
+                <div className="w-full">
+                  <div className="text-xs font-semibold text-[#101B2B] truncate">
+                    {selectedBusiness?.name || 'Merchant Store'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-mono-tabular mt-0.5 truncate">
+                    {isValidUpiVpa ? qrUpiId.trim() : 'Enter a valid UPI ID on the left'}
+                  </div>
+                </div>
+
+                <div className="my-4 w-56 h-56 bg-white border border-slate-200 rounded-xl flex items-center justify-center p-2">
+                  {qrDataUrl ? (
+                    <img
+                      src={qrDataUrl}
+                      alt={`UPI payment QR for ${activeCustomer.name}`}
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <div className="p-4 text-center text-slate-400 space-y-2">
+                      <Smartphone className="w-8 h-8 mx-auto text-slate-300" />
+                      <p className="text-xs">
+                        {!isValidUpiVpa
+                          ? 'Enter your UPI ID (e.g. name@okaxis) to generate a scannable QR code.'
+                          : 'Enter a positive amount to generate your payment QR.'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="w-full space-y-3">
+                  <div>
+                    <div className="text-[11px] text-slate-500">Requesting Amount</div>
+                    <div className="font-mono-tabular text-xl font-bold text-[#101B2B]">
+                      {isValidQrAmount ? formatINR(parsedQrAmount) : '₹0.00'}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!qrDataUrl}
+                    onClick={handleDownloadQrCard}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#101B2B] text-white text-xs font-medium hover:bg-slate-800 cursor-pointer disabled:opacity-40"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Download QR Card (PNG)
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}

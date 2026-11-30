@@ -27,6 +27,7 @@ import {
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
 import { useBusinessData } from '../context/BusinessDataContext';
+import { useI18n } from '../context/I18nContext';
 import {
   daysAgoIso,
   endOfPrevMonthIso,
@@ -39,17 +40,33 @@ import {
   ensureMonthlyBudgetAlert,
   updateMonthlyBudget,
 } from '../services/firestoreService';
-import { CATEGORY_LABELS, NavSection, PAYMENT_METHOD_LABELS } from '../types';
+import { NavSection } from '../types';
 
 type DatePreset = 'today' | '7d' | 'month' | 'all' | 'custom';
 
 const DONUT_COLORS = ['#101B2B', '#10B981', '#0EA5E9', '#F59E0B', '#6366F1', '#64748B'];
+
+function renderRichTokens(
+  template: string,
+  tokens: Record<string, React.ReactNode>
+): React.ReactNode[] {
+  return template.split(/(\{\w+\})/g).map((part, idx) => {
+    const match = part.match(/^\{(\w+)\}$/);
+    if (match && match[1] in tokens) {
+      return <React.Fragment key={idx}>{tokens[match[1]]}</React.Fragment>;
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
 
 export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = ({
   onNavigate,
 }) => {
   const { firebaseUser, selectedBusiness } = useAuth();
   const { loading, transactions, customers, products, notifications } = useBusinessData();
+  const { dict, formatMsg, getCategoryLabel, getPaymentMethodLabel } = useI18n();
+  const d = dict.dashboard;
+
   const [preset, setPreset] = useState<DatePreset>('month');
   const [customStart, setCustomStart] = useState(daysAgoIso(30));
   const [customEnd, setCustomEnd] = useState(todayIso());
@@ -89,7 +106,6 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
       0
     );
 
-    // Monthly Growth (This Month vs Last Month actual DB transactions)
     const thisMonthStart = startOfMonthIso(0);
     const prevMonthStart = startOfMonthIso(1);
     const prevMonthEnd = endOfPrevMonthIso();
@@ -135,13 +151,13 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
     filteredTx
       .filter((t) => t.type === 'expense')
       .forEach((t) => {
-        const label = CATEGORY_LABELS[t.category] || t.category;
+        const label = getCategoryLabel(t.category);
         byCat[label] = (byCat[label] || 0) + t.amount;
       });
     return Object.entries(byCat)
       .map(([name, value]) => ({ name, value }))
       .sort((a, b) => b.value - a.value);
-  }, [filteredTx]);
+  }, [filteredTx, getCategoryLabel]);
 
   const lowStockProducts = useMemo(() => {
     return products.filter((p) => p.stockQuantity <= p.lowStockThreshold);
@@ -157,7 +173,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
     transactions.forEach((t) => {
       if (t.type === 'expense' && t.date >= thisMonthStart && t.date <= today) {
         thisMonthExpenses += t.amount;
-        const label = CATEGORY_LABELS[t.category] || t.category;
+        const label = getCategoryLabel(t.category);
         categorySpend[label] = (categorySpend[label] || 0) + t.amount;
       }
     });
@@ -194,7 +210,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
         ? { name: topCategoryEntry[0], amount: topCategoryEntry[1] }
         : null,
     };
-  }, [transactions, selectedBusiness]);
+  }, [transactions, selectedBusiness, getCategoryLabel]);
 
   useEffect(() => {
     if (
@@ -243,11 +259,11 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
     const parsedPct = Number(budgetAlertPctInput);
 
     if (!Number.isFinite(parsedLimit) || parsedLimit <= 0 || parsedLimit > 100000000) {
-      setBudgetError('Enter a valid monthly budget amount between ₹1 and ₹10,00,00,000.');
+      setBudgetError(d.invalidLimitError);
       return;
     }
     if (!Number.isFinite(parsedPct) || parsedPct < 1 || parsedPct > 100) {
-      setBudgetError('Warning threshold percentage must be between 1% and 100%.');
+      setBudgetError(d.invalidPctError);
       return;
     }
 
@@ -307,22 +323,22 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-[#101B2B]">
-            Financial Overview
+            {d.title}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Live metrics calculated directly from your business records
+            {d.subtitle}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
             {(
               [
-                { id: 'today', label: 'Today' },
-                { id: '7d', label: 'Last 7 Days' },
-                { id: 'month', label: 'This Month' },
-                { id: 'all', label: 'All Time' },
-                { id: 'custom', label: 'Custom' },
+                { id: 'today', label: d.presets.today },
+                { id: '7d', label: d.presets['7d'] },
+                { id: 'month', label: d.presets.month },
+                { id: 'all', label: d.presets.all },
+                { id: 'custom', label: d.presets.custom },
               ] as Array<{ id: DatePreset; label: string }>
             ).map((btn) => (
               <button
@@ -348,7 +364,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
                 onChange={(e) => setCustomStart(e.target.value)}
                 className="text-xs text-[#101B2B] focus:outline-none"
               />
-              <span className="text-xs text-slate-400">to</span>
+              <span className="text-xs text-slate-400">{d.dateTo}</span>
               <input
                 type="date"
                 value={customEnd}
@@ -364,7 +380,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-[#101B2B] text-xs font-medium hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Receipt className="w-3.5 h-3.5 text-[#10B981]" />
-            Scan Invoice
+            {d.scanInvoice}
           </button>
 
           <button
@@ -373,7 +389,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#10B981] text-white text-xs font-medium hover:bg-emerald-600 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
-            Record Entry
+            {d.recordEntry}
           </button>
         </div>
       </div>
@@ -397,47 +413,51 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
             <div>
               <div className="text-sm font-semibold">
                 {budgetStats.isExceeded
-                  ? `Monthly Expense Budget Exceeded (${budgetStats.currentMonthKey})`
-                  : `Approaching Monthly Expense Budget (${budgetStats.currentMonthKey})`}
+                  ? formatMsg(d.budgetExceededBannerTitle, { month: budgetStats.currentMonthKey })
+                  : formatMsg(d.budgetWarningBannerTitle, { month: budgetStats.currentMonthKey })}
               </div>
               <p className="text-xs mt-0.5 leading-relaxed opacity-90">
-                {budgetStats.isExceeded ? (
-                  <>
-                    Current month expenses of{' '}
-                    <span className="font-mono-tabular font-semibold">
-                      {formatINR(budgetStats.thisMonthExpenses)}
-                    </span>{' '}
-                    have exceeded your{' '}
-                    <span className="font-mono-tabular font-semibold">
-                      {formatINR(budgetStats.limit)}
-                    </span>{' '}
-                    limit by{' '}
-                    <span className="font-mono-tabular font-semibold text-rose-700">
-                      {formatINR(Math.abs(budgetStats.remaining))}
-                    </span>{' '}
-                    ({budgetStats.usedPct.toFixed(1)}% used).
-                  </>
-                ) : (
-                  <>
-                    You have used{' '}
-                    <span className="font-mono-tabular font-semibold">
-                      {budgetStats.usedPct.toFixed(1)}%
-                    </span>{' '}
-                    (
-                    <span className="font-mono-tabular font-semibold">
-                      {formatINR(budgetStats.thisMonthExpenses)}
-                    </span>
-                    ) of your{' '}
-                    <span className="font-mono-tabular font-semibold">
-                      {formatINR(budgetStats.limit)}
-                    </span>{' '}
-                    monthly budget —{' '}
-                    <span className="font-mono-tabular font-semibold">
-                      {formatINR(budgetStats.remaining)}
-                    </span>{' '}
-                    remaining.
-                  </>
-                )}
+                {budgetStats.isExceeded
+                  ? renderRichTokens(d.budgetExceededBannerMsg, {
+                      spent: (
+                        <span className="font-mono-tabular font-semibold">
+                          {formatINR(budgetStats.thisMonthExpenses)}
+                        </span>
+                      ),
+                      limit: (
+                        <span className="font-mono-tabular font-semibold">
+                          {formatINR(budgetStats.limit)}
+                        </span>
+                      ),
+                      diff: (
+                        <span className="font-mono-tabular font-semibold text-rose-700">
+                          {formatINR(Math.abs(budgetStats.remaining))}
+                        </span>
+                      ),
+                      pct: budgetStats.usedPct.toFixed(1),
+                    })
+                  : renderRichTokens(d.budgetWarningBannerMsg, {
+                      pct: (
+                        <span className="font-mono-tabular font-semibold">
+                          {budgetStats.usedPct.toFixed(1)}
+                        </span>
+                      ),
+                      spent: (
+                        <span className="font-mono-tabular font-semibold">
+                          {formatINR(budgetStats.thisMonthExpenses)}
+                        </span>
+                      ),
+                      limit: (
+                        <span className="font-mono-tabular font-semibold">
+                          {formatINR(budgetStats.limit)}
+                        </span>
+                      ),
+                      remaining: (
+                        <span className="font-mono-tabular font-semibold">
+                          {formatINR(budgetStats.remaining)}
+                        </span>
+                      ),
+                    })}
               </p>
             </div>
           </div>
@@ -447,14 +467,14 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
               onClick={() => onNavigate('transactions')}
               className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium text-[#101B2B] hover:bg-slate-50 cursor-pointer whitespace-nowrap"
             >
-              Review Expenses
+              {d.reviewExpenses}
             </button>
             <button
               type="button"
               onClick={openBudgetModal}
               className="px-3 py-1.5 rounded-lg bg-[#101B2B] text-white text-xs font-medium hover:bg-slate-800 cursor-pointer whitespace-nowrap"
             >
-              Adjust Budget
+              {d.adjustBudget}
             </button>
           </div>
         </div>
@@ -464,7 +484,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Total Revenue</span>
+            <span className="text-xs font-medium text-slate-500">{d.totalRevenue}</span>
             <ArrowUpRight className="w-4 h-4 text-[#10B981]" />
           </div>
           <div className="mt-2 font-mono-tabular text-2xl font-bold text-[#101B2B]">
@@ -472,32 +492,43 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
           </div>
           <div className="mt-2 text-xs text-slate-500">
             {metrics.monthlyGrowthPct !== null ? (
-              <span className={metrics.monthlyGrowthPct >= 0 ? 'text-emerald-700 font-medium' : 'text-red-600 font-medium'}>
-                {metrics.monthlyGrowthPct >= 0 ? '+' : ''}
-                {metrics.monthlyGrowthPct.toFixed(1)}% vs last month
+              <span
+                className={
+                  metrics.monthlyGrowthPct >= 0
+                    ? 'text-emerald-700 font-medium'
+                    : 'text-red-600 font-medium'
+                }
+              >
+                {formatMsg(d.vsLastMonth, {
+                  pct: `${metrics.monthlyGrowthPct >= 0 ? '+' : ''}${metrics.monthlyGrowthPct.toFixed(1)}%`,
+                })}
               </span>
             ) : (
-              <span>This month: {formatCompactINR(metrics.thisMonthRev)}</span>
+              <span>
+                {formatMsg(d.thisMonthLabel, { amount: formatCompactINR(metrics.thisMonthRev) })}
+              </span>
             )}
           </div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Total Expenses</span>
+            <span className="text-xs font-medium text-slate-500">{d.totalExpenses}</span>
             <ArrowDownRight className="w-4 h-4 text-rose-600" />
           </div>
           <div className="mt-2 font-mono-tabular text-2xl font-bold text-[#101B2B]">
             {formatINR(metrics.expenses)}
           </div>
           <div className="mt-2 text-xs text-slate-500">
-            Across {filteredTx.filter((t) => t.type === 'expense').length} expense entries
+            {formatMsg(d.acrossExpenseEntries, {
+              count: filteredTx.filter((t) => t.type === 'expense').length,
+            })}
           </div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Net Profit</span>
+            <span className="text-xs font-medium text-slate-500">{d.netProfit}</span>
             <IndianRupee className="w-4 h-4 text-[#101B2B]" />
           </div>
           <div
@@ -508,25 +539,31 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
             {formatINR(metrics.netProfit)}
           </div>
           <div className="mt-2 text-xs text-slate-500">
-            Margin:{' '}
-            <span className="font-mono-tabular">
-              {metrics.revenue > 0
-                ? `${((metrics.netProfit / metrics.revenue) * 100).toFixed(1)}%`
-                : '0.0%'}
-            </span>
+            {renderRichTokens(d.marginLabel, {
+              pct: (
+                <span className="font-mono-tabular">
+                  {metrics.revenue > 0
+                    ? `${((metrics.netProfit / metrics.revenue) * 100).toFixed(1)}%`
+                    : '0.0%'}
+                </span>
+              ),
+            })}
           </div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Pending Customer Credit</span>
+            <span className="text-xs font-medium text-slate-500">{d.pendingCustomerCredit}</span>
             <Users className="w-4 h-4 text-amber-600" />
           </div>
           <div className="mt-2 font-mono-tabular text-2xl font-bold text-[#101B2B]">
             {formatINR(metrics.pendingCredit)}
           </div>
           <div className="mt-2 text-xs text-slate-500">
-            {metrics.txCount} transactions · {customers.filter((c) => c.outstandingBalance > 0).length} active dues
+            {formatMsg(d.transactionsAndDues, {
+              txCount: metrics.txCount,
+              dueCount: customers.filter((c) => c.outstandingBalance > 0).length,
+            })}
           </div>
         </div>
       </div>
@@ -537,14 +574,14 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
           <div>
             <div className="flex items-center gap-2.5">
               <h2 className="font-display text-base font-semibold text-[#101B2B]">
-                Monthly Expense Budget
+                {d.monthlyExpenseBudget}
               </h2>
               <span className="text-xs font-mono-tabular text-slate-400">
                 {budgetStats.currentMonthKey}
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Tracks actual calendar-month expenses against your spending threshold
+              {d.budgetSubtitle}
             </p>
           </div>
 
@@ -562,17 +599,17 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
                 {budgetStats.isExceeded ? (
                   <>
                     <ShieldAlert className="w-4 h-4" />
-                    Budget Exceeded
+                    {d.statusExceeded}
                   </>
                 ) : budgetStats.isWarning ? (
                   <>
                     <AlertTriangle className="w-4 h-4" />
-                    Approaching Limit
+                    {d.statusWarning}
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
-                    Within Budget
+                    {d.statusWithin}
                   </>
                 )}
               </span>
@@ -583,7 +620,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-[#101B2B] transition-colors cursor-pointer whitespace-nowrap"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              {budgetStats.limit > 0 ? 'Edit Budget' : 'Set Monthly Budget'}
+              {budgetStats.limit > 0 ? d.editBudget : d.setMonthlyBudget}
             </button>
           </div>
         </div>
@@ -591,18 +628,21 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
         {budgetStats.limit === 0 ? (
           <div className="mt-4 pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-xs text-slate-600">
-              Current month expenses:{' '}
-              <span className="font-mono-tabular font-semibold text-[#101B2B]">
-                {formatINR(budgetStats.thisMonthExpenses)}
-              </span>{' '}
-              · No monthly spending threshold is configured yet.
+              {renderRichTokens(d.currentMonthExpenses, {
+                amount: (
+                  <span className="font-mono-tabular font-semibold text-[#101B2B]">
+                    {formatINR(budgetStats.thisMonthExpenses)}
+                  </span>
+                ),
+              })}{' '}
+              {d.noBudgetConfigured}
             </div>
             <button
               type="button"
               onClick={openBudgetModal}
               className="text-xs font-semibold text-[#10B981] hover:underline cursor-pointer self-start sm:self-auto"
             >
-              Configure alert threshold
+              {d.configureAlertThreshold}
             </button>
           </div>
         ) : (
@@ -622,7 +662,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
               </div>
               {budgetStats.alertPct < 100 && (
                 <div
-                  title={`Warning threshold at ${budgetStats.alertPct}%`}
+                  title={`${budgetStats.alertPct}%`}
                   className="absolute top-0 bottom-0 w-0.5 bg-slate-400/80"
                   style={{ left: `${budgetStats.alertPct}%` }}
                 />
@@ -631,20 +671,20 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-1">
               <div>
-                <div className="text-[11px] font-medium text-slate-500">Spent This Month</div>
+                <div className="text-[11px] font-medium text-slate-500">{d.spentThisMonth}</div>
                 <div className="font-mono-tabular text-sm font-bold text-[#101B2B] mt-0.5">
                   {formatINR(budgetStats.thisMonthExpenses)}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] font-medium text-slate-500">Monthly Limit</div>
+                <div className="text-[11px] font-medium text-slate-500">{d.monthlyLimit}</div>
                 <div className="font-mono-tabular text-sm font-bold text-[#101B2B] mt-0.5">
                   {formatINR(budgetStats.limit)}
                 </div>
               </div>
               <div>
                 <div className="text-[11px] font-medium text-slate-500">
-                  {budgetStats.isExceeded ? 'Over Budget By' : 'Remaining Budget'}
+                  {budgetStats.isExceeded ? d.overBudgetBy : d.remainingBudget}
                 </div>
                 <div
                   className={`font-mono-tabular text-sm font-bold mt-0.5 ${
@@ -655,17 +695,22 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
                 </div>
               </div>
               <div>
-                <div className="text-[11px] font-medium text-slate-500">Utilization & Alert</div>
+                <div className="text-[11px] font-medium text-slate-500">{d.utilizationAndAlert}</div>
                 <div className="text-xs font-medium text-slate-700 mt-1">
-                  <span className="font-mono-tabular font-semibold text-[#101B2B]">
-                    {budgetStats.usedPct.toFixed(1)}%
-                  </span>{' '}
-                  used · Alert at{' '}
-                  <span className="font-mono-tabular">{budgetStats.alertPct}%</span>
+                  {renderRichTokens(d.usedAlertAt, {
+                    used: (
+                      <span className="font-mono-tabular font-semibold text-[#101B2B]">
+                        {budgetStats.usedPct.toFixed(1)}
+                      </span>
+                    ),
+                    alert: <span className="font-mono-tabular">{budgetStats.alertPct}</span>,
+                  })}
                   {budgetStats.topCategory && (
                     <span className="block text-[11px] text-slate-500 mt-0.5 truncate">
-                      Top spend: {budgetStats.topCategory.name} (
-                      {formatCompactINR(budgetStats.topCategory.amount)})
+                      {formatMsg(d.topSpend, {
+                        category: budgetStats.topCategory.name,
+                        amount: formatCompactINR(budgetStats.topCategory.amount),
+                      })}
                     </span>
                   )}
                 </div>
@@ -682,10 +727,10 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="font-display text-base font-semibold text-[#101B2B]">
-                Revenue & Expense Cashflow
+                {d.cashflowTitle}
               </h2>
               <p className="text-xs text-slate-500">
-                Daily inflow vs outflow for selected period
+                {d.cashflowSubtitle}
               </p>
             </div>
             <button
@@ -694,23 +739,23 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
               className="inline-flex items-center gap-1.5 text-xs font-medium text-[#10B981] hover:underline cursor-pointer"
             >
               <TrendingUp className="w-3.5 h-3.5" />
-              View ML Forecast
+              {d.viewMlForecast}
             </button>
           </div>
 
           {cashflowSeries.length === 0 ? (
             <div className="h-64 flex flex-col items-center justify-center text-center border border-dashed border-slate-200 rounded-lg p-6">
               <Receipt className="w-7 h-7 text-slate-300 mb-2" />
-              <p className="text-sm font-medium text-slate-700">No transactions in this period</p>
+              <p className="text-sm font-medium text-slate-700">{d.noTxPeriodTitle}</p>
               <p className="text-xs text-slate-500 mt-1">
-                Add income or expense records to visualize cashflow trends.
+                {d.noTxPeriodDesc}
               </p>
               <button
                 type="button"
                 onClick={() => onNavigate('transactions')}
                 className="mt-3 px-3.5 py-1.5 rounded-lg bg-[#101B2B] text-white text-xs font-medium hover:bg-slate-800 cursor-pointer"
               >
-                Add First Transaction
+                {d.addFirstTransaction}
               </button>
             </div>
           ) : (
@@ -746,7 +791,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
                   <Area
                     type="monotone"
                     dataKey="income"
-                    name="Revenue"
+                    name={d.seriesRevenue}
                     stroke="#10B981"
                     strokeWidth={2}
                     fill="url(#incomeGrad)"
@@ -754,7 +799,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
                   <Area
                     type="monotone"
                     dataKey="expense"
-                    name="Expenses"
+                    name={d.seriesExpenses}
                     stroke="#101B2B"
                     strokeWidth={2}
                     fill="url(#expenseGrad)"
@@ -768,13 +813,13 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
         {/* Expense Breakdown */}
         <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 flex flex-col">
           <h2 className="font-display text-base font-semibold text-[#101B2B]">
-            Expense Breakdown
+            {d.expenseBreakdownTitle}
           </h2>
-          <p className="text-xs text-slate-500 mb-4">Spending distribution by category</p>
+          <p className="text-xs text-slate-500 mb-4">{d.expenseBreakdownSubtitle}</p>
 
           {expenseBreakdown.length === 0 ? (
             <div className="flex-1 flex items-center justify-center text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg p-6">
-              No expense entries recorded for this period.
+              {d.noExpensesPeriod}
             </div>
           ) : (
             <>
@@ -831,30 +876,30 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
         <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
             <h2 className="font-display text-base font-semibold text-[#101B2B]">
-              Recent Transactions
+              {d.recentTransactionsTitle}
             </h2>
             <button
               type="button"
               onClick={() => onNavigate('transactions')}
               className="text-xs font-medium text-[#10B981] hover:underline cursor-pointer"
             >
-              View all
+              {d.viewAll}
             </button>
           </div>
           {filteredTx.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-500">
-              No transactions match this filter.
+              {d.noMatchingTransactions}
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-100 text-[11px] font-medium text-slate-500">
-                    <th className="py-2.5 px-5">Date</th>
-                    <th className="py-2.5 px-4">Description</th>
-                    <th className="py-2.5 px-4">Category</th>
-                    <th className="py-2.5 px-4">Method</th>
-                    <th className="py-2.5 px-5 text-right">Amount</th>
+                    <th className="py-2.5 px-5">{d.colDate}</th>
+                    <th className="py-2.5 px-4">{d.colDescription}</th>
+                    <th className="py-2.5 px-4">{d.colCategory}</th>
+                    <th className="py-2.5 px-4">{d.colMethod}</th>
+                    <th className="py-2.5 px-5 text-right">{d.colAmount}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -864,13 +909,13 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
                         {tx.date}
                       </td>
                       <td className="py-2.5 px-4 text-[#101B2B] font-medium max-w-[220px] truncate">
-                        {tx.description || CATEGORY_LABELS[tx.category]}
+                        {tx.description || getCategoryLabel(tx.category)}
                       </td>
                       <td className="py-2.5 px-4 text-slate-600 whitespace-nowrap">
-                        {CATEGORY_LABELS[tx.category]}
+                        {getCategoryLabel(tx.category)}
                       </td>
                       <td className="py-2.5 px-4 text-slate-600 whitespace-nowrap">
-                        {PAYMENT_METHOD_LABELS[tx.paymentMethod]}
+                        {getPaymentMethodLabel(tx.paymentMethod)}
                       </td>
                       <td
                         className={`py-2.5 px-5 text-right font-mono-tabular font-semibold whitespace-nowrap ${
@@ -892,24 +937,22 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
         <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
           <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
             <h2 className="font-display text-base font-semibold text-[#101B2B]">
-              Low-Stock Alerts
+              {d.lowStockTitle}
             </h2>
             <button
               type="button"
               onClick={() => onNavigate('inventory')}
               className="text-xs font-medium text-[#10B981] hover:underline cursor-pointer"
             >
-              Manage stock
+              {d.manageStock}
             </button>
           </div>
           <div className="p-5 flex-1">
             {lowStockProducts.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center py-6">
-                <p className="text-xs font-medium text-slate-700">All stock levels healthy</p>
+                <p className="text-xs font-medium text-slate-700">{d.allStockHealthy}</p>
                 <p className="text-xs text-slate-500 mt-1">
-                  {products.length === 0
-                    ? 'Add inventory items to track reorder thresholds.'
-                    : 'No SKUs are currently below their minimum threshold.'}
+                  {products.length === 0 ? d.addInventoryHint : d.noLowStockHint}
                 </p>
               </div>
             ) : (
@@ -924,7 +967,11 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
                         {p.name}
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        SKU {p.sku} · Threshold {p.lowStockThreshold} {p.unit}
+                        {formatMsg(d.skuPrefix, {
+                          sku: p.sku,
+                          threshold: p.lowStockThreshold,
+                          unit: p.unit,
+                        })}
                       </div>
                     </div>
                     <div className="inline-flex items-center gap-1 text-xs font-mono-tabular font-semibold text-amber-700 shrink-0">
@@ -938,6 +985,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
           </div>
         </div>
       </div>
+
       {/* Budget Threshold Configuration Modal */}
       {budgetModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
@@ -945,10 +993,10 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
                 <h3 className="font-display text-base font-bold text-[#101B2B]">
-                  Configure Monthly Expense Budget
+                  {d.budgetModalTitle}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Receive instant dashboard & notification alerts when spending crosses your threshold
+                  {d.budgetModalSubtitle}
                 </p>
               </div>
               <button
@@ -970,7 +1018,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Monthly Expense Limit (INR)
+                  {d.budgetLimitLabel}
                 </label>
                 <input
                   type="number"
@@ -999,7 +1047,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Early Warning Alert Threshold (%)
+                  {d.budgetThresholdLabel}
                 </label>
                 <input
                   type="number"
@@ -1013,14 +1061,14 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
                 />
                 <p className="text-[11px] text-slate-500 mt-1">
                   {Number(budgetLimitInput) > 0 && Number(budgetAlertPctInput) > 0
-                    ? `Early warning triggers at ${formatINR(
-                        (Number(budgetLimitInput) * Number(budgetAlertPctInput)) / 100,
-                        false
-                      )}; exceeded alert triggers above ${formatINR(
-                        Number(budgetLimitInput),
-                        false
-                      )}.`
-                    : 'Set an early warning percentage (default 80%) before reaching 100% of your budget.'}
+                    ? formatMsg(d.budgetThresholdConfiguredHelp, {
+                        warnAmount: formatINR(
+                          (Number(budgetLimitInput) * Number(budgetAlertPctInput)) / 100,
+                          false
+                        ),
+                        limitAmount: formatINR(Number(budgetLimitInput), false),
+                      })
+                    : d.budgetThresholdDefaultHelp}
                 </p>
               </div>
 
@@ -1032,7 +1080,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
                     onClick={handleClearBudget}
                     className="px-3 py-2 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
                   >
-                    Disable Budget
+                    {d.disableBudget}
                   </button>
                 ) : (
                   <span />
@@ -1044,14 +1092,14 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
                     onClick={() => setBudgetModalOpen(false)}
                     className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                   >
-                    Cancel
+                    {d.cancel}
                   </button>
                   <button
                     type="submit"
                     disabled={budgetSaving}
                     className="px-4 py-2 rounded-lg bg-[#10B981] text-white text-xs font-semibold hover:bg-emerald-600 cursor-pointer disabled:opacity-50"
                   >
-                    {budgetSaving ? 'Saving...' : 'Save Budget'}
+                    {budgetSaving ? d.saving : d.saveBudget}
                   </button>
                 </div>
               </div>
