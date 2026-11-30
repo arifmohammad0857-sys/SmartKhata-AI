@@ -60,6 +60,15 @@ export interface TranslationDictionary {
     dateTo: string;
     scanInvoice: string;
     recordEntry: string;
+    quickBill: string;
+    gallaTitle: string;
+    gallaSubtitle: string;
+    gallaCashDrawer: string;
+    gallaCashBreakdown: string;
+    gallaUpiCollected: string;
+    gallaBankCard: string;
+    gallaKhataToday: string;
+    gallaKhataBreakdown: string;
     budgetExceededBannerTitle: string;
     budgetWarningBannerTitle: string;
     budgetExceededBannerMsg: string;
@@ -206,6 +215,15 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       dateTo: 'to',
       scanInvoice: 'Scan Invoice',
       recordEntry: 'Record Entry',
+      quickBill: 'Quick Bill',
+      gallaTitle: "Today's Counter & Galla Reconciliation",
+      gallaSubtitle: 'Live cash drawer, digital collections, and Khata udhar activity for today',
+      gallaCashDrawer: 'Cash in Drawer (Net)',
+      gallaCashBreakdown: 'In {inAmt} · Out {outAmt}',
+      gallaUpiCollected: 'UPI Collected Today',
+      gallaBankCard: 'Bank & Card Today',
+      gallaKhataToday: 'Khata Given Today',
+      gallaKhataBreakdown: 'Repaid today: {repaid}',
       budgetExceededBannerTitle: 'Monthly Expense Budget Exceeded ({month})',
       budgetWarningBannerTitle: 'Approaching Monthly Expense Budget ({month})',
       budgetExceededBannerMsg:
@@ -356,6 +374,15 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       dateTo: 'से',
       scanInvoice: 'बिल स्कैन करें',
       recordEntry: 'एंट्री दर्ज करें',
+      quickBill: 'क्विक बिल',
+      gallaTitle: 'आज का गल्ला व काउंटर मिलान',
+      gallaSubtitle: 'आज की नकद आवक-जावक, UPI वसूली और खाता उधार का लाइव हिसाब',
+      gallaCashDrawer: 'गल्ले में शुद्ध नकद',
+      gallaCashBreakdown: 'आवक {inAmt} · जावक {outAmt}',
+      gallaUpiCollected: 'आज की UPI वसूली',
+      gallaBankCard: 'बैंक व कार्ड (आज)',
+      gallaKhataToday: 'आज का खाता उधार',
+      gallaKhataBreakdown: 'आज वसूली: {repaid}',
       budgetExceededBannerTitle: 'मासिक खर्च बजट सीमा पार हुई ({month})',
       budgetWarningBannerTitle: 'मासिक खर्च बजट सीमा के करीब ({month})',
       budgetExceededBannerMsg:
@@ -505,6 +532,15 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       dateTo: 'ते',
       scanInvoice: 'बिल स्कॅन करा',
       recordEntry: 'नोंद करा',
+      quickBill: 'त्वरित बिल',
+      gallaTitle: 'आजचा गल्ला व काउंटर हिशोब',
+      gallaSubtitle: 'आजची रोख आवक-जावक, UPI जमा आणि खाते उधारीचा थेट तपशील',
+      gallaCashDrawer: 'गल्ल्यातील निव्वळ रोख',
+      gallaCashBreakdown: 'आवक {inAmt} · जावक {outAmt}',
+      gallaUpiCollected: 'आजची UPI वसुली',
+      gallaBankCard: 'बँक व कार्ड (आज)',
+      gallaKhataToday: 'आज दिलेली उधारी',
+      gallaKhataBreakdown: 'आज जमा: {repaid}',
       budgetExceededBannerTitle: 'मासिक खर्च बजेट मर्यादा ओलांडली ({month})',
       budgetWarningBannerTitle: 'मासिक खर्च बजेट मर्यादेजवळ ({month})',
       budgetExceededBannerMsg:
@@ -654,6 +690,15 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       dateTo: 'నుండి',
       scanInvoice: 'బిల్ స్కాన్ చేయండి',
       recordEntry: 'నమోదు చేయండి',
+      quickBill: 'క్విక్ బిల్',
+      gallaTitle: 'నేటి కౌంటర్ & గల్లా లెక్క',
+      gallaSubtitle: 'ఈ రోజు నగదు పెట్టె నిల్వ, UPI వసూళ్లు మరియు ఖాతా అరువు వివరాలు',
+      gallaCashDrawer: 'గల్లాలో నికర నగదు',
+      gallaCashBreakdown: 'వచ్చింది {inAmt} · ఖర్చు {outAmt}',
+      gallaUpiCollected: 'నేటి UPI వసూళ్లు',
+      gallaBankCard: 'బ్యాంక్ & కార్డ్ (నేడు)',
+      gallaKhataToday: 'నేడు ఇచ్చిన అరువు',
+      gallaKhataBreakdown: 'నేడు వసూలు: {repaid}',
       budgetExceededBannerTitle: 'నెలవారీ ఖర్చు బడ్జెట్ మించిపోయింది ({month})',
       budgetWarningBannerTitle: 'నెలవారీ ఖర్చు బడ్జెట్ పరిమితికి దగ్గరలో ఉంది ({month})',
       budgetExceededBannerMsg:
@@ -803,6 +848,15 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationDictionary> = {
       dateTo: 'முதல்',
       scanInvoice: 'பில் ஸ்கேன் செய்',
       recordEntry: 'பதிவு செய்',
+      quickBill: 'விரைவு பில்',
+      gallaTitle: 'இன்றைய கல்லா & கவுண்டர் கணக்கு',
+      gallaSubtitle: 'இன்றைய ரொக்க இருப்பு, UPI வசூல் மற்றும் கடன் கணக்கு விவரங்கள்',
+      gallaCashDrawer: 'கல்லாவில் நிகர ரொக்கம்',
+      gallaCashBreakdown: 'வரவு {inAmt} · செலவு {outAmt}',
+      gallaUpiCollected: 'இன்றைய UPI வசூல்',
+      gallaBankCard: 'வங்கி & கார்டு (இன்று)',
+      gallaKhataToday: 'இன்று கொடுத்த கடன்',
+      gallaKhataBreakdown: 'இன்று வசூல்: {repaid}',
       budgetExceededBannerTitle: 'மாதாந்திர செலவு பட்ஜெட் தாண்டியது ({month})',
       budgetWarningBannerTitle: 'மாதாந்திர செலவு பட்ஜெட் வரம்பை நெருங்குகிறது ({month})',
       budgetExceededBannerMsg:

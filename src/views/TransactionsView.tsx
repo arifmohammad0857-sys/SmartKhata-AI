@@ -10,9 +10,11 @@ import {
   RefreshCw,
   Repeat,
   Search,
+  ShoppingBag,
   Trash2,
   X,
 } from 'lucide-react';
+import { QuickBillModal } from '../components/QuickBillModal';
 import { useAuth } from '../context/AuthContext';
 import { useBusinessData } from '../context/BusinessDataContext';
 import { formatINR, todayIso } from '../lib/formatters';
@@ -117,6 +119,7 @@ export const TransactionsView: React.FC<{ onNavigate?: (s: NavSection) => void }
   const [methodFilter, setMethodFilter] = useState<string>('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [quickBillOpen, setQuickBillOpen] = useState(false);
 
   // Add/Edit Transaction Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -488,11 +491,19 @@ export const TransactionsView: React.FC<{ onNavigate?: (s: NavSection) => void }
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setQuickBillOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-[#101B2B] text-xs font-medium hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ShoppingBag className="w-3.5 h-3.5 text-[#10B981]" />
+            Quick Bill (POS)
+          </button>
           {onNavigate && (
             <button
               type="button"
               onClick={() => onNavigate('invoices')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-[#101B2B] text-xs font-medium hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-[#101B2B] text-xs font-medium hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <FileScan className="w-3.5 h-3.5 text-[#10B981]" />
               Scan & Verify Invoice
@@ -501,7 +512,7 @@ export const TransactionsView: React.FC<{ onNavigate?: (s: NavSection) => void }
           <button
             type="button"
             onClick={() => openAddRecurringModal()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-[#101B2B] text-xs font-medium hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-[#101B2B] text-xs font-medium hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Repeat className="w-3.5 h-3.5 text-[#10B981]" />
             Schedule Recurring
@@ -509,7 +520,7 @@ export const TransactionsView: React.FC<{ onNavigate?: (s: NavSection) => void }
           <button
             type="button"
             onClick={() => openAddModal('income')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#10B981] text-white text-xs font-medium hover:bg-emerald-600 transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#10B981] text-white text-xs font-medium hover:bg-emerald-600 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             Add Income
@@ -517,7 +528,7 @@ export const TransactionsView: React.FC<{ onNavigate?: (s: NavSection) => void }
           <button
             type="button"
             onClick={() => openAddModal('expense')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#101B2B] text-white text-xs font-medium hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#101B2B] text-white text-xs font-medium hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             Add Expense
@@ -1465,6 +1476,12 @@ export const TransactionsView: React.FC<{ onNavigate?: (s: NavSection) => void }
           </div>
         </div>
       )}
+
+      <QuickBillModal
+        open={quickBillOpen}
+        onClose={() => setQuickBillOpen(false)}
+        onManageInventory={onNavigate ? () => onNavigate('inventory') : undefined}
+      />
     </div>
   );
 };

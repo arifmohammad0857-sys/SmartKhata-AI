@@ -6,9 +6,11 @@ import {
   Package,
   Plus,
   Search,
+  ShoppingBag,
   Trash2,
   X,
 } from 'lucide-react';
+import { QuickBillModal } from '../components/QuickBillModal';
 import { useAuth } from '../context/AuthContext';
 import { useBusinessData } from '../context/BusinessDataContext';
 import { formatINR } from '../lib/formatters';
@@ -27,6 +29,7 @@ export const InventoryView: React.FC = () => {
   const [tab, setTab] = useState<'products' | 'movements'>('products');
   const [search, setSearch] = useState('');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
+  const [quickBillOpen, setQuickBillOpen] = useState(false);
 
   // Add / Edit Product Modal
   const [prodModalOpen, setProdModalOpen] = useState(false);
@@ -210,14 +213,24 @@ export const InventoryView: React.FC = () => {
             Manage SKUs, cost & retail valuation, low-stock alerts, and stock movements
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openAddProduct}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#101B2B] text-white text-xs font-medium hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Add Product SKU
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setQuickBillOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-[#101B2B] text-xs font-medium hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ShoppingBag className="w-3.5 h-3.5 text-[#10B981]" />
+            Quick Bill
+          </button>
+          <button
+            type="button"
+            onClick={openAddProduct}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#101B2B] text-white text-xs font-medium hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Product SKU
+          </button>
+        </div>
       </div>
 
       {/* Valuation Strip */}
@@ -317,6 +330,7 @@ export const InventoryView: React.FC = () => {
                     <th className="py-3 px-4">Category</th>
                     <th className="py-3 px-4 text-right">Purchase</th>
                     <th className="py-3 px-4 text-right">Selling</th>
+                    <th className="py-3 px-4 text-right">Unit Margin</th>
                     <th className="py-3 px-4 text-right">Stock</th>
                     <th className="py-3 px-4 text-right">Cost Value</th>
                     <th className="py-3 px-5 text-right">Actions</th>
@@ -325,6 +339,17 @@ export const InventoryView: React.FC = () => {
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {filteredProducts.map((p) => {
                     const isLow = p.stockQuantity <= p.lowStockThreshold;
+                    const unitProfit = p.sellingPrice - p.purchasePrice;
+                    const marginPct =
+                      p.purchasePrice > 0
+                        ? (unitProfit / p.purchasePrice) * 100
+                        : p.sellingPrice > 0
+                        ? 100
+                        : 0;
+                    const suggestedRestock = Math.max(
+                      10,
+                      Math.ceil(p.lowStockThreshold * 2 - p.stockQuantity)
+                    );
                     return (
                       <tr key={p.id} className="hover:bg-slate-50/70">
                         <td className="py-3 px-5">
@@ -339,6 +364,19 @@ export const InventoryView: React.FC = () => {
                         </td>
                         <td className="py-3 px-4 text-right font-mono-tabular font-medium text-[#101B2B]">
                           {formatINR(p.sellingPrice)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono-tabular">
+                          <span
+                            className={`font-semibold ${
+                              unitProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                            }`}
+                          >
+                            {unitProfit >= 0 ? '+' : ''}
+                            {formatINR(unitProfit)}
+                          </span>
+                          <div className="text-[10px] text-slate-500">
+                            {marginPct.toFixed(1)}% markup
+                          </div>
                         </td>
                         <td className="py-3 px-4 text-right font-mono-tabular">
                           <span
@@ -382,6 +420,22 @@ export const InventoryView: React.FC = () => {
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1.5">
+                              {isLow && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setStockModalProd(p);
+                                    setMoveType('in');
+                                    setMoveQty(String(suggestedRestock));
+                                    setMoveReason('Low-stock counter restock');
+                                    setMoveError(null);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-emerald-200 bg-emerald-50 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  Restock
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -712,6 +766,8 @@ export const InventoryView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <QuickBillModal open={quickBillOpen} onClose={() => setQuickBillOpen(false)} />
     </div>
   );
 };

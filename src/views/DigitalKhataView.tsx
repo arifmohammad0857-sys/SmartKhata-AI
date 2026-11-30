@@ -52,6 +52,7 @@ export const DigitalKhataView: React.FC = () => {
   const { customers, khataEntries, loading } = useBusinessData();
 
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'settled'>('all');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -87,15 +88,34 @@ export const DigitalKhataView: React.FC = () => {
   const [qrError, setQrError] = useState<string | null>(null);
   const [copiedUpiAction, setCopiedUpiAction] = useState<'link' | 'reminder' | null>(null);
 
+  const khataCounts = useMemo(() => {
+    const pending = customers.filter((c) => c.outstandingBalance > 0).length;
+    const settled = customers.length - pending;
+    return { all: customers.length, pending, settled };
+  }, [customers]);
+
   const filteredCustomers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return customers.filter(
-      (c) =>
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        c.phone.toLowerCase().includes(q)
-    );
-  }, [customers, search]);
+    return customers
+      .filter((c) => {
+        if (statusFilter === 'pending' && c.outstandingBalance <= 0) return false;
+        if (statusFilter === 'settled' && c.outstandingBalance > 0) return false;
+        if (
+          q &&
+          !c.name.toLowerCase().includes(q) &&
+          !c.phone.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (b.outstandingBalance !== a.outstandingBalance) {
+          return b.outstandingBalance - a.outstandingBalance;
+        }
+        return a.name.localeCompare(b.name);
+      });
+  }, [customers, search, statusFilter]);
 
   const activeCustomer = useMemo(() => {
     if (selectedCustomerId) {
@@ -483,7 +503,7 @@ export const DigitalKhataView: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Customer List */}
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
-          <div className="p-4 border-b border-slate-100">
+          <div className="p-4 border-b border-slate-100 space-y-2.5">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -493,6 +513,28 @@ export const DigitalKhataView: React.FC = () => {
                 placeholder="Search customer by name or phone..."
                 className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:border-[#10B981]"
               />
+            </div>
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              {(
+                [
+                  { id: 'all', label: `All (${khataCounts.all})` },
+                  { id: 'pending', label: `Pending Dues (${khataCounts.pending})` },
+                  { id: 'settled', label: `Settled (${khataCounts.settled})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`flex-1 px-2 py-1.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    statusFilter === tab.id
+                      ? 'bg-white text-[#101B2B] shadow-xs'
+                      : 'text-slate-600 hover:text-[#101B2B]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
           </div>
 

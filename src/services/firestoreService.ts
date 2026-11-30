@@ -1220,6 +1220,174 @@ export async function adjustProductStock(params: {
   }
 }
 
+export interface CounterBillLineItem {
+  product: Product;
+  quantity: number;
+  unitPrice: number;
+}
+
+export async function createCounterBillSale(params: {
+  ownerUid: string;
+  businessId: string;
+  items: CounterBillLineItem[];
+  discount: number;
+  paymentMethod: PaymentMethod;
+  customer?: Customer | null;
+  walkInName?: string;
+  date?: string;
+}): Promise<{ billId: string; totalAmount: number; subtotal: number }> {
+  const path = `businesses/${params.businessId}/transactions`;
+  if (params.items.length === 0) {
+    throw new Error('Add at least one item to complete the bill.');
+  }
+  if (params.items.length > 50) {
+    throw new Error('Maximum 50 distinct line items allowed per counter bill.');
+  }
+
+  const billDate = params.date || todayIso();
+  const subtotal = Number(
+    params.items
+      .reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)
+      .toFixed(2)
+  );
+  const cleanDiscount = Math.max(0, Math.min(subtotal, Number(params.discount) || 0));
+  const totalAmount = Number((subtotal - cleanDiscount).toFixed(2));
+
+  if (!Number.isFinite(totalAmount) || totalAmount <= 0 || totalAmount > 100000000) {
+    throw new Error('Net bill total must be greater than ₹0.');
+  }
+  if (params.paymentMethod === 'credit' && !params.customer) {
+    throw new Error('Select a Digital Khata customer for credit (Udhar) billing.');
+  }
+
+  for (const item of params.items) {
+    if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
+      throw new Error(`Invalid quantity for ${item.product.name}.`);
+    }
+    if (item.quantity > item.product.stockQuantity) {
+      throw new Error(
+        `Insufficient stock for ${item.product.name} (${item.product.stockQuantity} ${item.product.unit} available).`
+      );
+    }
+  }
+
+  try {
+    const batch = writeBatch(db);
+    const itemsPreview = params.items
+      .map((i) => `${i.product.name} x${i.quantity}`)
+      .join(', ');
+    const customerTag = params.customer
+      ? params.customer.name
+      : params.walkInName?.trim()
+      ? params.walkInName.trim()
+      : '';
+
+    let billId = '';
+
+    if (params.paymentMethod === 'credit' && params.customer) {
+      const cust = params.customer;
+      const newCredit = Number((cust.totalCredit + totalAmount).toFixed(2));
+      const newOutstanding = Number((newCredit - cust.totalRepaid).toFixed(2));
+
+      const entryRef = doc(collection(db, 'businesses', params.businessId, 'khataEntries'));
+      billId = entryRef.id;
+      batch.set(entryRef, {
+        ownerUid: params.ownerUid,
+        businessId: params.businessId,
+        customerId: cust.id,
+        customerName: cust.name,
+        type: 'credit',
+        amount: totalAmount,
+        date: billDate,
+        paymentMethod: 'credit',
+        notes: `Counter Bill: ${itemsPreview}`.slice(0, 240),
+        createdAt: serverTimestamp(),
+      });
+
+      batch.update(doc(db, 'businesses', params.businessId, 'customers', cust.id), {
+        totalCredit: newCredit,
+        totalRepaid: cust.totalRepaid,
+        outstandingBalance: newOutstanding,
+        lastActivityDate: billDate,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const txRef = doc(collection(db, 'businesses', params.businessId, 'transactions'));
+      billId = txRef.id;
+      const descPrefix = customerTag ? `Counter Bill (${customerTag}): ` : 'Counter Bill: ';
+      batch.set(txRef, {
+        ownerUid: params.ownerUid,
+        businessId: params.businessId,
+        type: 'income',
+        amount: totalAmount,
+        category: 'sales',
+        paymentMethod: params.paymentMethod,
+        date: billDate,
+        description: `${descPrefix}${itemsPreview}`.slice(0, 240),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    // Deduct stock and log stock movements atomically
+    params.items.forEach((item) => {
+      const prev = item.product.stockQuantity;
+      const next = Number(Math.max(0, prev - item.quantity).toFixed(2));
+
+      batch.update(doc(db, 'businesses', params.businessId, 'products', item.product.id), {
+        stockQuantity: next,
+        updatedAt: serverTimestamp(),
+      });
+
+      const moveRef = doc(collection(db, 'businesses', params.businessId, 'stockMovements'));
+      batch.set(moveRef, {
+        ownerUid: params.ownerUid,
+        businessId: params.businessId,
+        productId: item.product.id,
+        productName: item.product.name,
+        type: 'out',
+        quantity: Number(item.quantity),
+        previousStock: prev,
+        newStock: next,
+        reason: customerTag
+          ? `Counter sale to ${customerTag}`.slice(0, 200)
+          : 'Counter Bill Sale',
+        date: billDate,
+        createdAt: serverTimestamp(),
+      });
+
+      if (prev > item.product.lowStockThreshold && next <= item.product.lowStockThreshold) {
+        const notifRef = doc(collection(db, 'businesses', params.businessId, 'notifications'));
+        batch.set(notifRef, {
+          ownerUid: params.ownerUid,
+          businessId: params.businessId,
+          type: 'low_stock',
+          title: `Low Stock Alert: ${item.product.name}`,
+          message: `Stock dropped to ${next} ${item.product.unit} after counter sale (Threshold: ${item.product.lowStockThreshold}).`,
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      }
+    });
+
+    const auditRef = doc(collection(db, 'businesses', params.businessId, 'auditLogs'));
+    batch.set(auditRef, {
+      ownerUid: params.ownerUid,
+      businessId: params.businessId,
+      action: params.paymentMethod === 'credit' ? 'COUNTER_KHATA_SALE' : 'COUNTER_SALE_COMPLETED',
+      entityType: params.paymentMethod === 'credit' ? 'khataEntry' : 'transaction',
+      entityId: billId,
+      summary: `Counter bill of ₹${totalAmount.toFixed(2)} (${params.items.length} SKU${params.items.length > 1 ? 's' : ''}) via ${params.paymentMethod}${customerTag ? ` for ${customerTag}` : ''}.`.slice(0, 300),
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+    return { billId, totalAmount, subtotal };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 export async function saveSalesPrediction(params: {
   ownerUid: string;
   businessId: string;

@@ -8,9 +8,11 @@ import {
   Plus,
   Receipt,
   ShieldAlert,
+  ShoppingBag,
   SlidersHorizontal,
   TrendingUp,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -36,6 +38,7 @@ import {
   startOfMonthIso,
   todayIso,
 } from '../lib/formatters';
+import { QuickBillModal } from '../components/QuickBillModal';
 import {
   ensureMonthlyBudgetAlert,
   updateMonthlyBudget,
@@ -63,13 +66,15 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
   onNavigate,
 }) => {
   const { firebaseUser, selectedBusiness } = useAuth();
-  const { loading, transactions, customers, products, notifications } = useBusinessData();
+  const { loading, transactions, customers, khataEntries, products, notifications } =
+    useBusinessData();
   const { dict, formatMsg, getCategoryLabel, getPaymentMethodLabel } = useI18n();
   const d = dict.dashboard;
 
   const [preset, setPreset] = useState<DatePreset>('month');
   const [customStart, setCustomStart] = useState(daysAgoIso(30));
   const [customEnd, setCustomEnd] = useState(todayIso());
+  const [quickBillOpen, setQuickBillOpen] = useState(false);
 
   const [budgetModalOpen, setBudgetModalOpen] = useState(false);
   const [budgetLimitInput, setBudgetLimitInput] = useState('');
@@ -162,6 +167,48 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
   const lowStockProducts = useMemo(() => {
     return products.filter((p) => p.stockQuantity <= p.lowStockThreshold);
   }, [products]);
+
+  const todayGalla = useMemo(() => {
+    const today = todayIso();
+    let cashIn = 0;
+    let cashOut = 0;
+    let upiCollected = 0;
+    let bankCardCollected = 0;
+
+    transactions.forEach((t) => {
+      if (t.date !== today) return;
+      if (t.paymentMethod === 'cash') {
+        if (t.type === 'income') cashIn += t.amount;
+        else cashOut += t.amount;
+      } else if (t.paymentMethod === 'upi' && t.type === 'income') {
+        upiCollected += t.amount;
+      } else if (
+        (t.paymentMethod === 'bank_transfer' || t.paymentMethod === 'card') &&
+        t.type === 'income'
+      ) {
+        bankCardCollected += t.amount;
+      }
+    });
+
+    let khataGivenToday = 0;
+    let khataRepaidToday = 0;
+    khataEntries.forEach((entry) => {
+      if (entry.date !== today) return;
+      if (entry.type === 'credit') khataGivenToday += entry.amount;
+      else khataRepaidToday += entry.amount;
+    });
+
+    return {
+      today,
+      cashIn,
+      cashOut,
+      cashDrawerNet: cashIn - cashOut,
+      upiCollected,
+      bankCardCollected,
+      khataGivenToday,
+      khataRepaidToday,
+    };
+  }, [transactions, khataEntries]);
 
   const budgetStats = useMemo(() => {
     const thisMonthStart = startOfMonthIso(0);
@@ -376,8 +423,17 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
 
           <button
             type="button"
+            onClick={() => setQuickBillOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#101B2B] text-white text-xs font-medium hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ShoppingBag className="w-3.5 h-3.5 text-[#10B981]" />
+            {d.quickBill}
+          </button>
+
+          <button
+            type="button"
             onClick={() => onNavigate('invoices')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-[#101B2B] text-xs font-medium hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-[#101B2B] text-xs font-medium hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Receipt className="w-3.5 h-3.5 text-[#10B981]" />
             {d.scanInvoice}
@@ -386,7 +442,7 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
           <button
             type="button"
             onClick={() => onNavigate('transactions')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#10B981] text-white text-xs font-medium hover:bg-emerald-600 transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#10B981] text-white text-xs font-medium hover:bg-emerald-600 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             {d.recordEntry}
@@ -564,6 +620,83 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
               txCount: metrics.txCount,
               dueCount: customers.filter((c) => c.outstandingBalance > 0).length,
             })}
+          </div>
+        </div>
+      </div>
+
+      {/* Today's Counter / Galla Reconciliation */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <Wallet className="w-4 h-4 text-[#10B981] shrink-0" />
+              <h2 className="font-display text-base font-semibold text-[#101B2B]">
+                {d.gallaTitle}
+              </h2>
+              <span className="text-xs font-mono-tabular text-slate-400">
+                {todayGalla.today}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">{d.gallaSubtitle}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setQuickBillOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-[#101B2B] transition-colors cursor-pointer whitespace-nowrap self-start sm:self-auto"
+          >
+            <ShoppingBag className="w-3.5 h-3.5 text-[#10B981]" />
+            {d.quickBill}
+          </button>
+        </div>
+
+        <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <div className="text-[11px] font-medium text-slate-500">{d.gallaCashDrawer}</div>
+            <div
+              className={`font-mono-tabular text-lg font-bold mt-0.5 ${
+                todayGalla.cashDrawerNet >= 0 ? 'text-[#101B2B]' : 'text-rose-600'
+              }`}
+            >
+              {formatINR(todayGalla.cashDrawerNet)}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular">
+              {formatMsg(d.gallaCashBreakdown, {
+                inAmt: formatCompactINR(todayGalla.cashIn),
+                outAmt: formatCompactINR(todayGalla.cashOut),
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[11px] font-medium text-slate-500">{d.gallaUpiCollected}</div>
+            <div className="font-mono-tabular text-lg font-bold text-emerald-700 mt-0.5">
+              {formatINR(todayGalla.upiCollected)}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+              {selectedBusiness?.upiId || getPaymentMethodLabel('upi')}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[11px] font-medium text-slate-500">{d.gallaBankCard}</div>
+            <div className="font-mono-tabular text-lg font-bold text-[#101B2B] mt-0.5">
+              {formatINR(todayGalla.bankCardCollected)}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              {getPaymentMethodLabel('bank_transfer')} / {getPaymentMethodLabel('card')}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[11px] font-medium text-slate-500">{d.gallaKhataToday}</div>
+            <div className="font-mono-tabular text-lg font-bold text-amber-700 mt-0.5">
+              {formatINR(todayGalla.khataGivenToday)}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular">
+              {formatMsg(d.gallaKhataBreakdown, {
+                repaid: formatINR(todayGalla.khataRepaidToday, false),
+              })}
+            </div>
           </div>
         </div>
       </div>
@@ -1107,6 +1240,12 @@ export const DashboardView: React.FC<{ onNavigate: (s: NavSection) => void }> = 
           </div>
         </div>
       )}
+
+      <QuickBillModal
+        open={quickBillOpen}
+        onClose={() => setQuickBillOpen(false)}
+        onManageInventory={() => onNavigate('inventory')}
+      />
     </div>
   );
 };
